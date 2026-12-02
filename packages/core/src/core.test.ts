@@ -233,6 +233,19 @@ describe('@sinval/core SSE wire framing', () => {
     expect(parseSseFrame(formatSseFrame({ kind: 'heartbeat' }))).toEqual({ kind: 'heartbeat' });
   });
 
+  it('round-trips revoked frames, with or without an id', () => {
+    const bare = { kind: 'revoked' as const, scopes: ['workspace:workspaceId=abc'] };
+    const raw = formatSseFrame(bare);
+    expect(raw).toContain('event: sinval.revoked');
+    expect(raw).not.toContain('id:');
+    expect(parseSseFrame(raw)).toEqual(bare);
+    const withId = { ...bare, id: 'v1:5:5:' };
+    expect(parseSseFrame(formatSseFrame(withId))).toEqual(withId);
+    expect(() => parseSseFrame('event: sinval.revoked\ndata: {"scopes":[1]}')).toThrow(
+      /revoked scopes/,
+    );
+  });
+
   it('never formats control events (sinval.*) as hint frames', () => {
     expect(isControlEventType('sinval.revoked')).toBe(true);
     expect(isControlEventType('item.changed')).toBe(false);

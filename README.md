@@ -10,7 +10,22 @@ logical replication slots.
 
 ## Status
 
-Milestone 1 is in progress:
+Milestone 2 (SSE delivery) builds on Milestone 1 (the outbox and its proofs):
+
+- `@sinval/server`: `SinvalHub`, a framework-agnostic SSE hub. It runs one stream per connection
+  over many scopes, filters by tenant and scope on write (live and replay), authorizes all-or-nothing
+  on connect, revokes instantly via `sinval.revoked` control events (`emitRevocation`), replays
+  `Last-Event-ID` with `resync_required` past retention, and evicts slow or backlogged consumers
+  instead of buffering without bound ([ADR-004](docs/adr/004-sse-hub-isolation-revocation-and-backpressure.md)).
+- `@sinval/fastify`: Fastify 5 route that serves a hub (401/400/403, keeps CORS headers,
+  `Last-Event-ID` header or `lastEventId` query).
+- Milestone 2 gate (`packages/verify/src/hub.integration.test.ts`, real PostgreSQL and Fastify over
+  HTTP): no cross-tenant hints on a shared scope key; a revocation blocks hints that commit after
+  it, even ones ordered before it in the same tick; a revocation racing authorization still applies;
+  exact replay on reconnect; one `resync_required` after retention loss; lossless resume after
+  eviction; and a chaos run with random disconnects and rolled-back writers.
+
+Milestone 1:
 
 - TLA+ specification of the snapshot-diff cursor, per-frame cursor rule, reconnect,
   partition-retention, and failover protocol (`spec/sinval.tla`). TLC checks it exhaustively at
@@ -40,7 +55,8 @@ not exhausted. [spec/README.md](spec/README.md) lists exactly what each check co
 
 - **Design records:** [ADR-001](docs/adr/001-contentless-invalidation-first.md),
   [ADR-002](docs/adr/002-snapshot-diff-outbox-and-wakeups.md),
-  [ADR-003](docs/adr/003-xid8-partitioning-and-retention.md).
+  [ADR-003](docs/adr/003-xid8-partitioning-and-retention.md),
+  [ADR-004](docs/adr/004-sse-hub-isolation-revocation-and-backpressure.md).
 - **Formal model:** [spec/README.md](spec/README.md) (what is checked and how thoroughly) and
   [spec/sinval.tla](spec/sinval.tla).
 - **Security:** [SECURITY.md](SECURITY.md).

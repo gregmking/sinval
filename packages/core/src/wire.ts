@@ -1,4 +1,10 @@
-import { SINVAL_RESYNC_EVENT } from './contract.js';
+import { SINVAL_RESYNC_EVENT, SINVAL_REVOKE_EVENT } from './contract.js';
+
+/**
+ * `scopeKey` value for a revocation that removes every scope a principal holds in a tenant
+ * (for example when the user is removed from the tenant).
+ */
+export const SINVAL_ALL_SCOPES = '*' as const;
 
 /** Event types under the reserved `sinval.` prefix are internal control rows, never hints. */
 export function isControlEventType(eventType: string): boolean {
@@ -31,6 +37,17 @@ export type SinvalSseFrame =
       readonly id: string;
       readonly reason: 'retention_expired' | 'broker_gap' | 'manual';
       readonly scopes?: readonly string[];
+    }
+  | {
+      /**
+       * The server removed these scopes from the subscription after a `sinval.revoked` control
+       * event. The client should drop cached data for them; the connection closes if no scope
+       * remains.
+       */
+      readonly kind: 'revoked';
+      /** Usually absent: a revocation does not move the client's cursor. */
+      readonly id?: string;
+      readonly scopes: readonly string[];
     }
   | {
       readonly kind: 'heartbeat';
@@ -79,7 +96,27 @@ export function formatSseFrame(frame: SinvalSseFrame): string {
       });
       return `id: ${frame.id}\nevent: ${SINVAL_RESYNC_EVENT}\ndata: ${data}\n\n`;
     }
+    case 'revoked': {
+      let idLine = '';
+      if (frame.id !== undefined) {
+        assertNoLineBreaks(frame.id, 'id');
+        idLine = `id: ${frame.id}\n`;
+      }
+      return `${idLine}event: ${SINVAL_REVOKE_EVENT}\ndata: ${JSON.stringify({ scopes: frame.scopes })}\n\n`;
+    }
   }
+}
+
+function parseStringArray(value: unknown, what: string): string[] {
+  if (!Array.isArray(value)) {
+    throw new Error(`Invalid ${what}: expected an array of strings.`);
+  }
+  return value.map((s) => {
+    if (typeof s !== 'string') {
+      throw new Error(`Invalid ${what} entry.`);
+    }
+    return s;
+  });
 }
 
 /**
@@ -124,15 +161,20 @@ export function parseSseFrame(block: string): SinvalSseFrame | null {
     return null;
   }
 
-  if (id === undefined) {
-    throw new Error(`Missing SSE id on "${eventName}" frame.`);
-  }
-
   const parsed: unknown = JSON.parse(dataLines.join('\n'));
   if (typeof parsed !== 'object' || parsed === null) {
     throw new Error(`Invalid JSON object payload on "${eventName}" frame.`);
   }
   const obj = parsed as Record<string, unknown>;
+
+  if (eventName === SINVAL_REVOKE_EVENT) {
+    const scopes = parseStringArray(obj.scopes, 'revoked scopes');
+    return id !== undefined ? { kind: 'revoked', id, scopes } : { kind: 'revoked', scopes };
+  }
+
+  if (id === undefined) {
+    throw new Error(`Missing SSE id on "${eventName}" frame.`);
+  }
 
   if (eventName === 'hint') {
     if (typeof obj.scopeKey !== 'string' || typeof obj.eventType !== 'string') {
@@ -158,16 +200,13 @@ export function parseSseFrame(block: string): SinvalSseFrame | null {
     if (reason !== 'retention_expired' && reason !== 'broker_gap' && reason !== 'manual') {
       throw new Error(`Invalid resync_required reason: ${String(reason)}`);
     }
-    const scopes = Array.isArray(obj.scopes)
-      ? obj.scopes.map((s) => {
-          if (typeof s !== 'string') {
-            throw new Error('Invalid resync_required scopes entry.');
-          }
-          return s;
-        })
-      : undefined;
-    return scopes !== undefined
-      ? { kind: 'resync_required', id, reason, scopes }
+    return obj.scopes !== undefined
+      ? {
+          kind: 'resync_required',
+          id,
+          reason,
+          scopes: parseStringArray(obj.scopes, 'resync_required scopes'),
+        }
       : { kind: 'resync_required', id, reason };
   }
 

@@ -47,6 +47,7 @@ export {
   type CursorReplayResult,
   type DiffPosition,
   type PageOptions,
+  type DiffRowKind,
   type ReplayFilter,
   type ReplayStep,
 } from './snapshot-queries.js';

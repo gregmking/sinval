@@ -104,6 +104,9 @@ export class ReferenceSubscriber {
 
   /** Apply one live tick; returns whether the subscriber is still connected afterwards. */
   private applyTick(tick: SinvalTick): boolean {
+    if (tick.kind === 'control') {
+      return true; // This model has no authorization; revocation is covered by the hub tests.
+    }
     const mine = cursorSnapshot(this.cursor);
     if (tick.kind === 'resync_required') {
       if (mine === null || !isSnapshotLeq(tick.curSnapshot, mine)) {

@@ -30,6 +30,7 @@ export {
 } from './contract.js';
 
 export {
+  SINVAL_ALL_SCOPES,
   formatSseFrame,
   hintFramesForPage,
   isControlEventType,
