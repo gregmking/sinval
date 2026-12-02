@@ -491,8 +491,19 @@ describe('Milestone 2 gate: SSE hub over real PostgreSQL and Fastify', () => {
       const seen = new Map<string, Set<string>>(clients.map((p) => [p, new Set()]));
       let writing = true;
 
-      const runClient = async (principal: string) => {
-        let conn = await s.open('tenant-a', principal, [ws('ws-1')]);
+      // A fresh connection only owes hints that commit after its starting snapshot (anything older
+      // is what the client loads over HTTP when it connects). So every client holds a cursor before
+      // the first writer starts; after that, every reconnect resumes with Last-Event-ID.
+      const initial = await Promise.all(
+        clients.map(async (p) => {
+          const c = await s.open('tenant-a', p, [ws('ws-1')]);
+          await c.waitFor(() => c.lastEventId !== null, 5000, `${p} initial cursor`);
+          return c;
+        }),
+      );
+
+      const runClient = async (principal: string, first: SseTestClient) => {
+        let conn = first;
         const collect = (c: SseTestClient) => {
           for (const id of c.hintIds) seen.get(principal)!.add(id);
         };
@@ -506,7 +517,7 @@ describe('Milestone 2 gate: SSE hub over real PostgreSQL and Fastify', () => {
         }
         return conn;
       };
-      const readers = clients.map((p) => runClient(p));
+      const readers = clients.map((p, i) => runClient(p, initial[i]!));
 
       const committed: string[] = [];
       await Promise.all(
@@ -533,11 +544,13 @@ describe('Milestone 2 gate: SSE hub over real PostgreSQL and Fastify', () => {
       const finals = await Promise.all(readers);
       for (const [i, conn] of finals.entries()) {
         const principal = clients[i]!;
-        await conn.waitFor(
-          () => committed.every((id) => seen.get(principal)!.has(id) || conn.hintIds.includes(id)),
-          5000,
-          `${principal} to see every committed hint`,
-        );
+        const missing = () =>
+          committed.filter((id) => !seen.get(principal)!.has(id) && !conn.hintIds.includes(id));
+        await conn
+          .waitFor(() => missing().length === 0, 5000, `${principal} to see every committed hint`)
+          .catch((err: unknown) => {
+            throw new Error(`${String(err)} Missing: ${missing().join(', ')}`);
+          });
         for (const id of conn.hintIds) seen.get(principal)!.add(id);
         await conn.disconnect();
         expect([...seen.get(principal)!].sort()).toEqual([...committed].sort());
