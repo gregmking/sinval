@@ -338,6 +338,7 @@ describe('Milestone 2 gate: SSE hub over real PostgreSQL and Fastify', () => {
       await s.grant('tenant-a', 'alice', 'ws-1');
       await s.grant('tenant-a', 'alice', 'ws-2');
       const first = await s.open('tenant-a', 'alice', [ws('ws-1')]);
+      await first.waitFor(() => first.lastEventId !== null, 5000, 'initial cursor');
       for (let i = 0; i < 5; i++) await s.emit('tenant-a', 'ws-1', `online-${i}`);
       await first.waitFor(() => first.hintIds.length === 5, 5000, 'online hints');
       // Wait for the cursor to move past the last hint, then drop.
@@ -445,6 +446,9 @@ describe('Milestone 2 gate: SSE hub over real PostgreSQL and Fastify', () => {
       });
       conn.start();
       const reason = conn.closed;
+      // Hints are owed only from the connection's starting snapshot, sent as its first heartbeat.
+      for (let i = 0; i < 500 && !written.some((c) => c.includes('id: ')); i++) await sleep(10);
+      expect(written.join('')).toContain('id: ');
       for (let i = 0; i < 80; i++) await s.emit('tenant-a', 'ws-1', `burst-${i}`);
       expect(await Promise.race([reason, sleep(5000).then(() => 'timeout')])).toBe<
         SinvalCloseReason | 'timeout'
@@ -469,11 +473,15 @@ describe('Milestone 2 gate: SSE hub over real PostgreSQL and Fastify', () => {
 
       // Resume from the last id the client got: replay delivers the rest.
       const resumed = await s.open('tenant-a', 'alice', [ws('ws-1')], lastId);
-      await resumed.waitFor(
-        () => new Set([...received, ...resumed.hintIds]).size === 80,
-        5000,
-        'all 80 hints',
-      );
+      const missing = () => {
+        const got = new Set([...received, ...resumed.hintIds]);
+        return Array.from({ length: 80 }, (_, i) => `burst-${i}`).filter((id) => !got.has(id));
+      };
+      await resumed
+        .waitFor(() => missing().length === 0, 5000, 'all 80 hints')
+        .catch((err: unknown) => {
+          throw new Error(`${String(err)} Missing: ${missing().join(', ')}`);
+        });
       await resumed.disconnect();
     } finally {
       await s.stop();
