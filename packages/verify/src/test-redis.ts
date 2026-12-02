@@ -126,6 +126,9 @@ function parseId(raw: string): Id {
 
 class RespError extends Error {}
 
+/** Redis' and Valkey's default `stream-node-max-entries`. */
+const STREAM_NODE_ENTRIES = 100;
+
 function encode(value: unknown, resp3 = false): string {
   if (value === null) return resp3 ? '_\r\n' : '*-1\r\n';
   if (value instanceof RespError) return `-${value.message}\r\n`;
@@ -305,9 +308,10 @@ class StandInRedis {
     const key = args[1]!;
     let i = 2;
     let maxLen: number | null = null;
+    let approximate = false;
     if (args[i]?.toUpperCase() === 'MAXLEN') {
       i++;
-      if (args[i] === '~' || args[i] === '=') i++;
+      if (args[i] === '~' || args[i] === '=') approximate = args[i++] === '~';
       maxLen = Number(args[i++]);
     }
     if (args[i] !== '*') throw new Error('only * ids are supported');
@@ -317,9 +321,19 @@ class StandInRedis {
     const id: Id = ms > s.lastId[0] ? [ms, 0n] : [s.lastId[0], s.lastId[1] + 1n];
     s.lastId = id;
     s.entries.push({ id, fields });
-    // Like `MAXLEN ~` it may keep a few more than asked, never fewer; trim in chunks of 10.
-    if (maxLen !== null && s.entries.length >= maxLen + 10) {
-      s.entries.splice(0, s.entries.length - maxLen);
+    if (maxLen !== null) {
+      if (approximate) {
+        // Like Redis and Valkey, `~` only removes whole internal nodes, and only while at least
+        // `maxLen` entries remain, so a stream can hold far more than `maxLen` and a short one
+        // may not be trimmed at all. Real nodes close at `stream-node-max-entries` (100) or
+        // `stream-node-max-bytes` (4 KB), whichever comes first; this models the first only.
+        // Tests that need entries gone must trim exactly (`XTRIM ... MAXLEN n`).
+        while (s.entries.length - STREAM_NODE_ENTRIES >= maxLen) {
+          s.entries.splice(0, STREAM_NODE_ENTRIES);
+        }
+      } else if (s.entries.length > maxLen) {
+        s.entries.splice(0, s.entries.length - maxLen);
+      }
     }
     for (const w of [...this.waiters]) {
       if (w.key === key && w.retry()) {

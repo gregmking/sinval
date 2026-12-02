@@ -93,7 +93,12 @@ resync. In the negative control, that is exactly what happens.
   ticking, and publishing, forever (found by the benchmarks; see ADR-008).
 - **Memory.** `MAXLEN ~ N` (default 10,000 entries) bounds Redis memory. An entry holds at most
   one relay page (`pageSize`, default 1000 rows of ids). Falling further behind than `N` costs a
-  PostgreSQL read, not correctness.
+  PostgreSQL read, not correctness. `~` trims only whole internal nodes (up to 100 entries or
+  4 KB each by default), so the stream keeps at least `N` entries and often somewhat more; how
+  far a pod can lag before it needs a fill is therefore at least `N` entries, not exactly `N`.
+  The gate tests that need entries gone trim them exactly (`XTRIM MAXLEN n`): one that relied on
+  `~` failed intermittently on real Redis and Valkey when a run produced too few entries to fill
+  a node.
 - **Connections.** Each pod holds one blocking Redis connection for reading and one for
   publishing, plus the relay's session connection (idle unless it is the leader).
 
