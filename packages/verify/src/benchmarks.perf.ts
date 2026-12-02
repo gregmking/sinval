@@ -63,6 +63,47 @@ function dist(xs: number[]): Dist {
   };
 }
 
+/**
+ * Each configuration runs this many times (fresh schema each time). One run on shared hardware
+ * is not enough to tell a real difference from noise: in an earlier single-run report, two
+ * identical configurations differed by 35% in commit rate.
+ */
+const REPEATS = Math.max(1, Number.parseInt(process.env.SINVAL_BENCH_REPEATS ?? '5', 10));
+
+/** Alternate the order of configurations between runs, so drift doesn't favor one of them. */
+function inRunOrder<T>(items: readonly T[], run: number): T[] {
+  return run % 2 === 0 ? [...items] : [...items].reverse();
+}
+
+interface Spread {
+  median: number;
+  min: number;
+  max: number;
+}
+/**
+ * The same shape as one run's record, with every number replaced by its median and range across
+ * runs. Non-numeric values are taken from the first run.
+ */
+function summarizeRuns(runs: readonly unknown[]): unknown {
+  const first = runs[0];
+  if (typeof first === 'number') {
+    const s = (runs as number[]).slice().sort((a, b) => a - b);
+    const mid = Math.floor(s.length / 2);
+    const median = s.length % 2 === 1 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
+    const r = (v: number) => Math.round(v * 10) / 10;
+    return { median: r(median), min: r(s[0]!), max: r(s.at(-1)!) } satisfies Spread;
+  }
+  if (typeof first === 'object' && first !== null) {
+    return Object.fromEntries(
+      Object.keys(first).map((key) => [
+        key,
+        summarizeRuns(runs.map((run) => (run as Record<string, unknown>)[key])),
+      ]),
+    );
+  }
+  return first;
+}
+
 describe('sinval benchmarks', () => {
   let db: TestPostgresHarness;
   let redis: TestRedis;
@@ -83,6 +124,7 @@ describe('sinval benchmarks', () => {
       postgres: pgVersion,
       postgresSource: process.env.SINVAL_TEST_DATABASE_URL ? 'external' : 'embedded',
       redis: redis.kind,
+      repeats: REPEATS,
     };
   });
 
@@ -269,47 +311,87 @@ describe('sinval benchmarks', () => {
     };
   }
 
+  /** `{ runs, summary }` for each configuration, from per-run records keyed by configuration. */
+  function report<K extends string>(runs: Record<K, unknown[]>): Record<K, unknown> {
+    return Object.fromEntries(
+      Object.entries<unknown[]>(runs).map(([k, rs]) => [
+        k,
+        { summary: summarizeRuns(rs), runs: rs },
+      ]),
+    ) as Record<K, unknown>;
+  }
+
   it('wakeup: poll vs notify, latency and idle cost (single process)', async () => {
-    const out: Record<string, unknown> = {};
-    for (const wakeup of ['poll', 'notify'] as const) {
-      const r = await rig('single', wakeup, 4);
-      try {
-        const q0 = r.relayQueries();
-        await sleep(5000);
-        const idleQueriesPerSecond = Math.round(((r.relayQueries() - q0) / 5) * 10) / 10;
-        const sparse = await latency(r, wakeup, { writers: 1, count: 100, gapMs: 100 }, 'sparse');
-        const busy = await latency(r, wakeup, { writers: 8, count: 2000, gapMs: 0 }, 'busy');
-        out[wakeup] = { idleQueriesPerSecond, sparse, busy };
-      } finally {
-        await r.stop();
+    const runs: Record<SinvalWakeupMode, unknown[]> = { poll: [], notify: [] };
+    for (let run = 0; run < REPEATS; run++) {
+      for (const wakeup of inRunOrder(['poll', 'notify'] as const, run)) {
+        const r = await rig('single', wakeup, 4);
+        try {
+          const q0 = r.relayQueries();
+          await sleep(5000);
+          const idleQueriesPerSecond = Math.round(((r.relayQueries() - q0) / 5) * 10) / 10;
+          const sparse = await latency(
+            r,
+            wakeup,
+            { writers: 1, count: 100, gapMs: 100 },
+            `sparse${run}`,
+          );
+          const busy = await latency(
+            r,
+            wakeup,
+            { writers: 8, count: 2000, gapMs: 0 },
+            `busy${run}`,
+          );
+          runs[wakeup].push({ idleQueriesPerSecond, sparse, busy });
+        } finally {
+          await r.stop();
+        }
       }
     }
-    results.wakeup = out;
+    results.wakeup = report(runs);
   });
 
   it('fan-out: one process vs two pods through Redis', async () => {
-    const out: Record<string, unknown> = {};
-    for (const topology of ['single', 'redis'] as const) {
-      const r = await rig(topology, 'poll', topology === 'single' ? 4 : 2);
-      try {
-        const p0 = r.published();
-        await sleep(5000);
-        const idleEntriesPerSecond = Math.round(((r.published() - p0) / 5) * 10) / 10;
-        const sparse = await latency(r, 'poll', { writers: 1, count: 100, gapMs: 100 }, 'sparse');
-        const busy = await latency(r, 'poll', { writers: 8, count: 2000, gapMs: 0 }, 'busy');
-        out[topology] = {
-          ...(topology === 'redis' ? { idleEntriesPerSecond } : {}),
-          sparse,
-          busy,
-        };
-      } finally {
-        await r.stop();
+    const runs: Record<'single' | 'redis', unknown[]> = { single: [], redis: [] };
+    for (let run = 0; run < REPEATS; run++) {
+      for (const topology of inRunOrder(['single', 'redis'] as const, run)) {
+        const r = await rig(topology, 'poll', topology === 'single' ? 4 : 2);
+        try {
+          const p0 = r.published();
+          await sleep(5000);
+          const idleEntriesPerSecond = Math.round(((r.published() - p0) / 5) * 10) / 10;
+          const sparse = await latency(
+            r,
+            'poll',
+            { writers: 1, count: 100, gapMs: 100 },
+            `sparse${run}`,
+          );
+          const busy = await latency(
+            r,
+            'poll',
+            { writers: 8, count: 2000, gapMs: 0 },
+            `busy${run}`,
+          );
+          runs[topology].push({
+            ...(topology === 'redis' ? { idleEntriesPerSecond } : {}),
+            sparse,
+            busy,
+          });
+        } finally {
+          await r.stop();
+        }
       }
     }
-    results.fanout = out;
+    results.fanout = report(runs);
   });
 
   it('retention: dropping partitions vs DELETE on a plain table', async () => {
+    const runs: unknown[] = [];
+    for (let run = 0; run < REPEATS; run++) runs.push(await retentionOnce());
+    results.retention = { summary: summarizeRuns(runs), runs };
+  });
+
+  async function retentionOnce(): Promise<unknown> {
     const span = 200n;
     const schema = await db.createIsolatedSchema();
     await ensureSinvalSchema(db.pool, { schema, txidSpan: span, aheadPartitions: 40 });
@@ -401,7 +483,7 @@ describe('sinval benchmarks', () => {
     await db.pool.query(`VACUUM "${schema}".plain_outbox`);
     const vacuumMs = performance.now() - t0;
 
-    results.retention = {
+    return {
       rows: transactions * rowsPerTx,
       transactions,
       txidSpan: Number(span),
@@ -422,5 +504,5 @@ describe('sinval benchmarks', () => {
         bytesAfterVacuum: await plainBytes(),
       },
     };
-  });
+  }
 });

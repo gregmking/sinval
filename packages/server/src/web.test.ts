@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   SINVAL_EPOCH_HEADER,
+  SINVAL_REVOKE_EVENT,
   parsePgSnapshot,
   parseSseFrame,
   type SinvalOutboxRow,
@@ -145,6 +146,80 @@ describe('@sinval/server Web Request/Response handler', () => {
       expect(end.done).toBe(true);
       expect(hub.connectionCount).toBe(0);
       expect(events.some((e) => e.type === 'closed' && e.reason === 'client')).toBe(true);
+    } finally {
+      hub.close();
+    }
+  });
+
+  it('delivers everything queued, then the revoked frame, when the hub closes a lagging stream', async () => {
+    const events: SinvalHubEvent[] = [];
+    const hub = new SinvalHub({
+      executor: fakeExecutor('10:10:'),
+      authorizeScopes: (_p, req) => req,
+      onEvent: (e) => events.push(e),
+    });
+    const handler = createSinvalHandler({
+      hub,
+      getPrincipal: () => ({ tenantId: 't1', principalId: 'alice' }),
+    });
+
+    try {
+      const res = await handler(new Request('http://localhost/sinval/events?scope=ws:1'));
+      const reader = res.body!.getReader();
+      await readUntil(reader, (s) => s.includes(': heartbeat\n\n'));
+
+      // The reader falls behind: three hints queue up unread, then a revocation closes the
+      // connection. Closing must not discard the queue; the final frame is the one that matters.
+      for (let i = 0; i < 3; i++) {
+        hub.onTick({
+          kind: 'page',
+          prevSnapshot: snap(10 + i),
+          curSnapshot: snap(11 + i),
+          rows: [
+            {
+              txid: BigInt(10 + i),
+              seq: 1n,
+              tenantId: 't1',
+              scopeKey: 'ws:1',
+              eventType: 'item.changed',
+              entityId: `e-${i}`,
+            },
+          ],
+          final: true,
+        });
+      }
+      hub.onTick({
+        kind: 'control',
+        prevSnapshot: snap(13),
+        curSnapshot: snap(15),
+        rows: [
+          {
+            txid: 14n,
+            seq: 1n,
+            tenantId: 't1',
+            scopeKey: 'ws:1',
+            eventType: SINVAL_REVOKE_EVENT,
+            entityId: 'alice',
+          },
+        ],
+      });
+      expect(events.some((e) => e.type === 'closed' && e.reason === 'revoked')).toBe(true);
+
+      let rest = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        rest += decoder.decode(value, { stream: true });
+      }
+      const received = rest
+        .split('\n\n')
+        .filter((b) => b.trim().length > 0 && !b.startsWith(':'))
+        .map((b): string => {
+          const frame = parseSseFrame(`${b}\n\n`);
+          if (frame === null) return 'unparsed';
+          return frame.kind === 'hint' ? (frame.hint.entityId ?? '') : frame.kind;
+        });
+      expect(received).toEqual(['e-0', 'e-1', 'e-2', 'revoked']);
     } finally {
       hub.close();
     }

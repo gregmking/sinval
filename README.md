@@ -66,8 +66,9 @@ Milestone 2 (SSE delivery):
   without bound ([ADR-004](docs/adr/004-sse-hub-isolation-revocation-and-backpressure.md)).
 - `@sinval/fastify`: Fastify 5 route that serves a hub (401/400/403, keeps CORS headers,
   `Last-Event-ID` header or `lastEventId` query).
-- Milestone 2 gate (`packages/verify/src/hub.integration.test.ts`, real PostgreSQL and Fastify over
-  HTTP): no cross-tenant hints on a shared scope key; a revocation blocks hints that commit after
+- Milestone 2 gate (`packages/verify/src/hub.integration.test.ts`, real PostgreSQL over HTTP, run
+  once through `@sinval/fastify` and once through `createSinvalHandler` on `@hono/node-server`):
+  no cross-tenant hints on a shared scope key; a revocation blocks hints that commit after
   it, even ones ordered before it in the same tick; a revocation racing authorization still applies;
   exact replay on reconnect; one `resync_required` after retention loss; lossless resume after
   eviction; and a chaos run with random disconnects and rolled-back writers.

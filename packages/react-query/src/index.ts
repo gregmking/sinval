@@ -17,6 +17,7 @@ export {
 } from './cutover.js';
 export {
   createContractHelpers,
+  type ContractEventIn,
   type ContractScopeTuple,
   type SinvalContractHelpers,
   type TypedCutoverInput,
