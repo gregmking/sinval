@@ -1,4 +1,4 @@
-import { SinvalCursorError } from '@sinval/core';
+import { SINVAL_EPOCH_HEADER, SinvalCursorError } from '@sinval/core';
 import {
   SinvalAuthorizationError,
   SinvalRequestError,
@@ -6,7 +6,29 @@ import {
   type SinvalHub,
   type SinvalPrincipal,
 } from '@sinval/server';
-import { type FastifyPluginAsync, type FastifyRequest } from 'fastify';
+import { type FastifyPluginAsync, type FastifyReply, type FastifyRequest } from 'fastify';
+
+/**
+ * Stamp a response with its data's epoch (from `readSinvalEpoch(tx)`) so clients can fence it
+ * (ADR-005). Also lists the header in `Access-Control-Expose-Headers`: without that, browsers hide
+ * it from cross-origin `fetch` and fencing silently does nothing. A null epoch sets nothing.
+ */
+export function setSinvalEpoch(reply: FastifyReply, epoch: string | null): FastifyReply {
+  if (epoch === null) {
+    return reply;
+  }
+  reply.header(SINVAL_EPOCH_HEADER, epoch);
+  const existing = reply.getHeader('access-control-expose-headers');
+  const list = (Array.isArray(existing) ? existing.join(',') : String(existing ?? ''))
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  if (!list.some((s) => s.toLowerCase() === SINVAL_EPOCH_HEADER || s === '*')) {
+    list.push(SINVAL_EPOCH_HEADER);
+    reply.header('access-control-expose-headers', list.join(', '));
+  }
+  return reply;
+}
 
 export interface SinvalFastifyOptions {
   readonly hub: SinvalHub;

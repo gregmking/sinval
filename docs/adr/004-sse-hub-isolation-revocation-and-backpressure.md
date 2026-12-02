@@ -134,6 +134,9 @@ snapshot-diff design removes: `txid` order is not commit order, so "hint `txid` 
 imply the hint's change was visible to the read. A correct epoch has to be a snapshot comparison,
 and its only consumer is the client cache. It moves to Milestone 3 with `@sinval/client`.
 
+_Update (Milestone 3):_ implemented as a snapshot-based epoch in
+[ADR-005](005-tanstack-query-coalescing-jitter-and-epoch-fencing.md) §3–4.
+
 ## Consequences
 
 - The gate covers I-3 (concurrent two-tenant writes on the same scope key, plus 401/400/403),

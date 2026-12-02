@@ -41,3 +41,15 @@ export {
 } from './wire.js';
 
 export { type StandardSchemaV1 } from './standard-schema.js';
+
+export {
+  MAX_EPOCH_BYTES,
+  MAX_EPOCH_XIP_EXTENSION,
+  SINVAL_EPOCH_HEADER,
+  canonicalSnapshot,
+  compareSnapshots,
+  decodeEpoch,
+  encodeEpoch,
+  withVisibleTxid,
+  type SnapshotOrder,
+} from './epoch.js';

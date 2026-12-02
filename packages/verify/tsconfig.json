@@ -18,6 +18,12 @@
     },
     {
       "path": "../fastify"
+    },
+    {
+      "path": "../client"
+    },
+    {
+      "path": "../react-query"
     }
   ]
 }

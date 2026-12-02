@@ -10,7 +10,26 @@ logical replication slots.
 
 ## Status
 
-Milestone 2 (SSE delivery) builds on Milestone 1 (the outbox and its proofs):
+Milestone 3 (browser client and TanStack Query) builds on Milestones 1 and 2:
+
+- `@sinval/client`: `SinvalEventSource`, a fetch-based SSE client (any auth header, refresh on 401,
+  stop on 403, decorrelated-jitter reconnects, heartbeat watchdog, pause while the page is hidden
+  and catch up when it is visible), plus `InvalidationCoalescer` and `EpochFence`.
+- `@sinval/react-query`: `SinvalQueryBridge` routes hints to queries by `meta`, coalesces bursts
+  and jitters refetches per client, resets revoked scopes, and fences `queryFn` results and
+  `setQueryData` by epoch; `useSinvalCutover` hands a live AI stream over to the committed rows
+  without a stale or blank frame ([ADR-005](docs/adr/005-tanstack-query-coalescing-jitter-and-epoch-fencing.md),
+  [ADR-007](docs/adr/007-stream-to-db-cutover.md)).
+- Epochs: `readSinvalEpoch(tx)` (`@sinval/pg`) gives a response's exact PostgreSQL snapshot,
+  including the writer's own transaction, under `REPEATABLE READ`; `setSinvalEpoch`
+  (`@sinval/fastify`) sends it as `X-Sinval-Epoch`.
+- Milestone 3 gate: on real PostgreSQL, epoch order agrees with data order for every pair of
+  responses and the fenced cache never regresses over 50 delivery orders (I-6 a, with a negative
+  control); 500 rows across 100 viewers cost at most 5 refetches per query, spread by jitter
+  (I-6 b); viewers converge over HTTP under writes and reconnects; and the cutover hands off a real
+  commit.
+
+Milestone 2 (SSE delivery):
 
 - `@sinval/server`: `SinvalHub`, a framework-agnostic SSE hub. It runs one stream per connection
   over many scopes, filters by tenant and scope on write (live and replay), authorizes all-or-nothing
@@ -56,7 +75,9 @@ not exhausted. [spec/README.md](spec/README.md) lists exactly what each check co
 - **Design records:** [ADR-001](docs/adr/001-contentless-invalidation-first.md),
   [ADR-002](docs/adr/002-snapshot-diff-outbox-and-wakeups.md),
   [ADR-003](docs/adr/003-xid8-partitioning-and-retention.md),
-  [ADR-004](docs/adr/004-sse-hub-isolation-revocation-and-backpressure.md).
+  [ADR-004](docs/adr/004-sse-hub-isolation-revocation-and-backpressure.md),
+  [ADR-005](docs/adr/005-tanstack-query-coalescing-jitter-and-epoch-fencing.md),
+  [ADR-007](docs/adr/007-stream-to-db-cutover.md) (ADR-006 is reserved for Milestone 4 fan-out).
 - **Formal model:** [spec/README.md](spec/README.md) (what is checked and how thoroughly) and
   [spec/sinval.tla](spec/sinval.tla).
 - **Security:** [SECURITY.md](SECURITY.md).

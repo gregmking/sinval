@@ -58,3 +58,5 @@ export {
   type SinvalRelayEvent,
   type SinvalTick,
 } from './relay.js';
+
+export { readSinvalEpoch, type SinvalEpochResult } from './epoch.js';
