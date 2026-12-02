@@ -1,10 +1,16 @@
-import { type z } from 'zod';
+import { type StandardSchemaV1 } from './standard-schema.js';
 
 export const SINVAL_REVOKE_EVENT = 'sinval.revoked' as const;
 export const SINVAL_RESYNC_EVENT = 'sinval.resync_required' as const;
 
 export type ScopeParamValue = string | number | boolean;
-export type ScopeSchema = z.ZodObject<Record<string, z.ZodType<ScopeParamValue>>>;
+/**
+ * Any Standard Schema (Zod, Valibot, ArkType, ...) whose output is a flat object of primitive
+ * scope parameters. Validation must be synchronous.
+ */
+export type ScopeSchema = StandardSchemaV1<unknown, Readonly<Record<string, ScopeParamValue>>>;
+
+export type ScopeInput<S extends ScopeSchema> = StandardSchemaV1.InferInput<S>;
 
 export interface EventDefinition<ScopeName extends string> {
   readonly scope: ScopeName;
@@ -27,7 +33,7 @@ export type ScopeInputForEvent<
   TScopes extends Record<string, ScopeSchema>,
   TEvents extends Record<string, EventDefinition<Extract<keyof TScopes, string>>>,
   E extends Extract<keyof TEvents, string>,
-> = z.input<TScopes[TEvents[E]['scope']]>;
+> = ScopeInput<TScopes[TEvents[E]['scope']]>;
 
 export interface SinvalContract<
   TScopes extends Record<string, ScopeSchema>,
@@ -37,7 +43,7 @@ export interface SinvalContract<
   readonly events: TEvents;
   encodeScope<K extends Extract<keyof TScopes, string>>(
     scopeName: K,
-    params: z.input<TScopes[K]>,
+    params: ScopeInput<TScopes[K]>,
   ): string;
   validateEmit<E extends Extract<keyof TEvents, string>>(
     eventType: E,
@@ -84,6 +90,35 @@ export function encodeScopeKey(
     return `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`;
   });
   return `${scopeName}:${pairs.join('&')}`;
+}
+
+function validateScopeParams(
+  scopeName: string,
+  schema: ScopeSchema,
+  params: unknown,
+): Readonly<Record<string, ScopeParamValue>> {
+  const result = schema['~standard'].validate(params);
+  if (result instanceof Promise) {
+    throw new SinvalContractError(
+      `Scope "${scopeName}" uses an async schema; sinval scope schemas must validate synchronously.`,
+    );
+  }
+  if (result.issues !== undefined) {
+    const detail = result.issues.map((issue) => issue.message).join('; ');
+    throw new SinvalContractError(`Invalid params for scope "${scopeName}": ${detail}`);
+  }
+  const value: unknown = result.value;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new SinvalContractError(`Scope "${scopeName}" schema must output a plain object.`);
+  }
+  for (const [key, v] of Object.entries(value)) {
+    if (typeof v !== 'string' && typeof v !== 'number' && typeof v !== 'boolean') {
+      throw new SinvalContractError(
+        `Scope "${scopeName}" param "${key}" must be a string, number, or boolean (got ${typeof v}).`,
+      );
+    }
+  }
+  return value as Readonly<Record<string, ScopeParamValue>>;
 }
 
 function validateEntityId(entityId: string | null | undefined, allowed: boolean): string | null {
@@ -140,20 +175,19 @@ export function defineSinvalContract<
 
   function encodeScope<K extends Extract<keyof TScopes, string>>(
     scopeName: K,
-    params: z.input<TScopes[K]>,
+    params: ScopeInput<TScopes[K]>,
   ): string {
     const schema = input.scopes[scopeName];
     if (!schema) {
       throw new SinvalContractError(`Unknown scope: "${scopeName}"`);
     }
-    const parsed = schema.parse(params);
-    return encodeScopeKey(scopeName, parsed);
+    return encodeScopeKey(scopeName, validateScopeParams(scopeName, schema, params));
   }
 
   function validateEmit<E extends Extract<keyof TEvents, string>>(
     eventType: E,
     emitInput: {
-      readonly scope: z.input<TScopes[TEvents[E]['scope']]>;
+      readonly scope: ScopeInput<TScopes[TEvents[E]['scope']]>;
       readonly entityId?: string | null;
     },
   ) {

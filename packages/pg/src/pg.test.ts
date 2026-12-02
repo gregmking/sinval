@@ -4,9 +4,11 @@ import { defineSinvalContract, SINVAL_REVOKE_EVENT } from '@sinval/core';
 import {
   assertNonBypassRlsRole,
   assertValidIdent,
+  contiguousRunway,
   emitHint,
   emitRevocation,
   fromDrizzle,
+  isPgTimeoutError,
   type QueryExecutor,
 } from './index.js';
 
@@ -16,15 +18,43 @@ describe('@sinval/pg unit tests', () => {
     events: { 'item.changed': { scope: 'workspace', hasEntityId: true } },
   });
 
-  it('adapts Drizzle transactions via $client or session.client', () => {
+  it('adapts Drizzle transactions via session.client and rejects the root db or pools', () => {
     const query = vi.fn(async () => ({ rows: [] }));
-    const exec1 = fromDrizzle({ $client: { query } });
-    expect(exec1).toEqual({ query });
+    const txClient = { query };
+    expect(fromDrizzle({ session: { client: txClient } })).toBe(txClient);
 
-    const exec2 = fromDrizzle({ session: { client: { query } } });
-    expect(exec2).toEqual({ query });
+    // The root `db` has `$client`: emitting through it would run outside the caller's transaction.
+    expect(() => fromDrizzle({ $client: { query }, session: { client: txClient } })).toThrow(
+      /root Drizzle `db`/,
+    );
+    // A pool-backed session means the transaction client was not resolved.
+    class Pool {
+      totalCount = 0;
+      query = query;
+    }
+    expect(() => fromDrizzle({ session: { client: new Pool() } })).toThrow(/pg.Pool/);
+    expect(() => fromDrizzle({ session: { client: { query, totalCount: 3 } } })).toThrow(/pg.Pool/);
+    expect(() => fromDrizzle({})).toThrow(/session.client/);
+  });
 
-    expect(() => fromDrizzle({})).toThrow();
+  it('measures contiguous partition runway, ignoring gaps and pending detaches', () => {
+    const part = (lo: bigint, hi: bigint, detachPending = false) => ({
+      tableName: `p_${lo}_${hi}`,
+      loTxid: lo,
+      hiTxid: hi,
+      detachPending,
+    });
+    expect(contiguousRunway([part(0n, 10n), part(10n, 20n), part(20n, 30n)], 5n)).toBe(25n);
+    expect(contiguousRunway([part(0n, 10n), part(20n, 30n)], 5n)).toBe(5n); // gap at 10
+    expect(contiguousRunway([part(0n, 10n, true), part(10n, 20n)], 5n)).toBe(0n);
+    expect(contiguousRunway([], 5n)).toBe(0n);
+  });
+
+  it('classifies lock_timeout and statement_timeout errors', () => {
+    expect(isPgTimeoutError({ code: '55P03' })).toBe(true);
+    expect(isPgTimeoutError({ code: '57014' })).toBe(true);
+    expect(isPgTimeoutError({ code: '55000' })).toBe(false);
+    expect(isPgTimeoutError(null)).toBe(false);
   });
 
   it('validates PostgreSQL identifiers strictly', () => {

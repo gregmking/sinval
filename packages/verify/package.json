@@ -21,7 +21,9 @@
     "pg": "^8.15.6"
   },
   "devDependencies": {
-    "embedded-postgres": "19.0.0-beta.20",
+    "@embedded-postgres/windows-x64": "17.12.0-beta.19",
+    "drizzle-orm": "^0.45.4",
+    "embedded-postgres": "17.12.0-beta.19",
     "fast-check": "^3.23.2",
     "zod": "^3.24.2"
   }

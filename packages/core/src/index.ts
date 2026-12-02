@@ -1,5 +1,6 @@
 export {
   DEFAULT_MAX_CURSOR_BYTES,
+  MAX_ACCEPTED_CURSOR_BYTES,
   SinvalCursorError,
   cursorXmin,
   decodeCursor,
@@ -21,6 +22,7 @@ export {
   encodeScopeKey,
   type EventDefinition,
   type ScopeInputForEvent,
+  type ScopeInput,
   type ScopeParamValue,
   type ScopeSchema,
   type SinvalContract,
@@ -29,8 +31,12 @@ export {
 
 export {
   formatSseFrame,
+  hintFramesForPage,
+  isControlEventType,
   parseSseFrame,
   type SinvalOutboxRow,
   type SinvalSseFrame,
   type SinvalWireHint,
 } from './wire.js';
+
+export { type StandardSchemaV1 } from './standard-schema.js';

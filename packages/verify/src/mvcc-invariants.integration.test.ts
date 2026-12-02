@@ -1,9 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { sql } from 'drizzle-orm';
 import {
   decodeCursor,
   defineSinvalContract,
   encodeCursor,
+  isVisibleInSnapshot,
   type PgSnapshot,
   type SinvalOutboxRow,
 } from '@sinval/core';
@@ -13,13 +16,19 @@ import {
   emitHint,
   ensurePartitionHeadroom,
   ensureSinvalSchema,
+  fromDrizzle,
   getCurrentSnapshot,
   listOutboxPartitions,
   pruneExpiredPartitions,
   replayFromCursor,
+  streamReplayFromCursor,
   withTenantTransaction,
+  type QueryExecutor,
+  type SinvalRelayEvent,
+  type SinvalTick,
 } from '@sinval/pg';
 import { Pool } from 'pg';
+import { ReferenceSubscriber, seededRandom } from './reference-subscriber.js';
 import { startTestPostgres, type TestPostgresHarness } from './test-db.js';
 
 const contract = defineSinvalContract({
@@ -32,6 +41,30 @@ const contract = defineSinvalContract({
 });
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Seeds for randomized runs; override with SINVAL_TEST_SEEDS=1,2,3 to replay a failure. */
+const SEEDS = (process.env.SINVAL_TEST_SEEDS ?? '1,7,42')
+  .split(',')
+  .map((s) => Number.parseInt(s.trim(), 10));
+
+function emitItem(
+  executor: QueryExecutor,
+  schema: string,
+  entityId: string,
+  wakeup: 'poll' | 'notify' = 'poll',
+) {
+  return emitHint(
+    executor,
+    contract,
+    'item.changed',
+    { tenantId: 't-a', scope: { workspaceId: 'ws-1' }, entityId },
+    { schema, wakeup },
+  );
+}
+
+function tickRows(ticks: readonly SinvalTick[]): SinvalOutboxRow[] {
+  return ticks.flatMap((t) => (t.kind === 'page' ? [...t.rows] : []));
+}
 
 describe('Real PostgreSQL MVCC, retention, and RLS invariants', () => {
   let db: TestPostgresHarness;
@@ -48,161 +81,108 @@ describe('Real PostgreSQL MVCC, retention, and RLS invariants', () => {
     }
   });
 
-  it('Counterexample 1: proves a naive BIGSERIAL poller silently drops out-of-order MVCC commits', async () => {
+  it('Counterexample 1: a naive BIGSERIAL poller silently drops out-of-order MVCC commits', async () => {
     const schema = await db.createIsolatedSchema();
     await ensureSinvalSchema(db.pool, { schema, txidSpan: 1000n });
 
-    // T1 allocates lower seq first, then sleeps before COMMIT.
-    // T2 allocates higher seq second and commits immediately.
     const t1Client = await db.pool.connect();
     const t2Client = await db.pool.connect();
-
-    let t1Seq: bigint;
-    let t2Seq: bigint;
     const naiveSeen = new Set<bigint>();
     let naiveCursor = 0n;
+    const naivePoll = async () => {
+      const res = await db.pool.query<{ seq: string }>(
+        `SELECT seq::text AS seq FROM "${schema}"."sinval_outbox" WHERE seq > $1 ORDER BY seq ASC`,
+        [naiveCursor.toString()],
+      );
+      for (const row of res.rows) {
+        naiveSeen.add(BigInt(row.seq));
+        naiveCursor = BigInt(row.seq);
+      }
+    };
 
     try {
+      // T1 takes the lower seq but commits last; T2 takes the higher seq and commits first.
       await t1Client.query('BEGIN');
-      const r1 = await emitHint(
-        t1Client,
-        contract,
-        'item.changed',
-        { tenantId: 't-a', scope: { workspaceId: 'ws-1' }, entityId: 'e-1' },
-        { schema },
-      );
-      t1Seq = r1.seq;
-
+      const r1 = await emitItem(t1Client, schema, 'e-1');
       await t2Client.query('BEGIN');
-      const r2 = await emitHint(
-        t2Client,
-        contract,
-        'item.changed',
-        { tenantId: 't-a', scope: { workspaceId: 'ws-1' }, entityId: 'e-2' },
-        { schema },
-      );
-      t2Seq = r2.seq;
+      const r2 = await emitItem(t2Client, schema, 'e-2');
       await t2Client.query('COMMIT');
 
-      // Naive poller runs while T1 is still uncommitted: sees T2 and advances cursor past T1!
-      const poll1 = await db.pool.query<{ seq: string }>(
-        `SELECT seq::text AS seq FROM "${schema}"."sinval_outbox" WHERE seq > $1 ORDER BY seq ASC`,
-        [naiveCursor.toString()],
-      );
-      for (const row of poll1.rows) {
-        const s = BigInt(row.seq);
-        naiveSeen.add(s);
-        naiveCursor = s;
-      }
-
-      // Now T1 commits!
+      await naivePoll(); // Sees T2, advances past T1's seq.
       await t1Client.query('COMMIT');
+      await naivePoll(); // T1's seq is now below the cursor: lost forever.
 
-      // Naive poller runs again: T1's seq < naiveCursor, so T1 is permanently skipped!
-      const poll2 = await db.pool.query<{ seq: string }>(
-        `SELECT seq::text AS seq FROM "${schema}"."sinval_outbox" WHERE seq > $1 ORDER BY seq ASC`,
-        [naiveCursor.toString()],
-      );
-      for (const row of poll2.rows) {
-        const s = BigInt(row.seq);
-        naiveSeen.add(s);
-        naiveCursor = s;
-      }
-
-      expect(t1Seq).toBeLessThan(t2Seq);
-      expect(naiveSeen.has(t2Seq)).toBe(true);
-      expect(naiveSeen.has(t1Seq)).toBe(false); // Counterexample confirmed: T1 was lost!
+      expect(r1.seq).toBeLessThan(r2.seq);
+      expect(naiveSeen.has(r2.seq)).toBe(true);
+      expect(naiveSeen.has(r1.seq)).toBe(false);
     } finally {
       t1Client.release();
       t2Client.release();
     }
   });
 
-  it('Counterexample 2: proves naive Last-Event-ID=lastSeq reconnect loses lower-xid8 commits, while sinval snapshot cursor catches them', async () => {
+  it('Counterexample 2: a naive Last-Event-ID=lastSeq resume loses a lower-xid8 commit; the snapshot cursor does not', async () => {
     const schema = await db.createIsolatedSchema();
     await ensureSinvalSchema(db.pool, { schema, txidSpan: 1000n });
 
     const t1Client = await db.pool.connect();
     const t2Client = await db.pool.connect();
     const relayClient = await db.createSessionClient();
-
-    const relayDelivered: SinvalOutboxRow[] = [];
-    let cursorAtT2 = '';
+    const ticks: SinvalTick[] = [];
 
     try {
       const relay = new SinvalPgRelay({
         sessionClient: relayClient,
         schema,
         useAdvisoryLock: false,
+        maintenanceIntervalMs: null,
         onTick: (tick) => {
-          relayDelivered.push(...tick.rows);
-          cursorAtT2 = encodeCursor(tick.curSnapshot);
+          ticks.push(tick);
         },
       });
       await relay.initializeCursor();
 
-      // T1 starts and emits, stays open.
       await t1Client.query('BEGIN');
-      const r1 = await emitHint(
-        t1Client,
-        contract,
-        'item.changed',
-        { tenantId: 't-a', scope: { workspaceId: 'ws-1' }, entityId: 'slow-tx' },
-        { schema },
-      );
-
-      // T2 starts, emits, and commits.
+      const r1 = await emitItem(t1Client, schema, 'slow-tx');
       await t2Client.query('BEGIN');
-      const r2 = await emitHint(
-        t2Client,
-        contract,
-        'item.changed',
-        { tenantId: 't-a', scope: { workspaceId: 'ws-1' }, entityId: 'fast-tx' },
-        { schema },
-      );
+      const r2 = await emitItem(t2Client, schema, 'fast-tx');
       await t2Client.query('COMMIT');
 
-      // Relay ticks: delivers T2 immediately, emits v1 snapshot cursor (with T1 in xip!).
       await relay.tickOnce();
-      expect(relayDelivered.map((r) => r.entityId)).toEqual(['fast-tx']);
-      expect(cursorAtT2.startsWith('v1:')).toBe(true);
+      expect(tickRows(ticks).map((r) => r.entityId)).toEqual(['fast-tx']);
+      const finalTick = ticks.at(-1)!;
+      const cursorAfterT2 = encodeCursor(finalTick.curSnapshot);
+      expect(isVisibleInSnapshot(r1.txid, finalTick.curSnapshot)).toBe(false);
 
-      // Client disconnects here; T1 commits while client is offline.
+      // Client disconnects; T1 commits while it is offline.
       await t1Client.query('COMMIT');
 
-      // Naive reconnect using `WHERE seq > r2.seq` misses T1!
       const naiveReplay = await db.pool.query<{ entity_id: string }>(
         `SELECT entity_id FROM "${schema}"."sinval_outbox" WHERE seq > $1 ORDER BY seq ASC`,
         [r2.seq.toString()],
       );
       expect(naiveReplay.rows.map((r) => r.entity_id)).not.toContain('slow-tx');
 
-      // sinval reconnect using the v1 snapshot cursor catches T1 cleanly with zero duplicates!
-      const sinvalReplay = await replayFromCursor(db.pool, decodeCursor(cursorAtT2), {
+      const replay = await replayFromCursor(db.pool, decodeCursor(cursorAfterT2), {
         schema,
         tenantId: 't-a',
       });
-      expect(sinvalReplay.kind).toBe('events');
-      if (sinvalReplay.kind === 'events') {
-        expect(sinvalReplay.rows.map((r) => r.entityId)).toEqual(['slow-tx']);
-        expect(sinvalReplay.rows[0]!.txid).toBe(r1.txid);
+      expect(replay.kind).toBe('events');
+      if (replay.kind === 'events') {
+        expect(replay.rows.map((r) => r.entityId)).toEqual(['slow-tx']);
+        expect(replay.rows[0]!.txid).toBe(r1.txid);
       }
 
-      // Also verify compact v1x:<xmin> fallback cursor never misses T1 (at-least-once safe).
-      const snapAtT2 = decodeCursor(cursorAtT2);
-      expect(snapAtT2.kind).toBe('v1');
-      if (snapAtT2.kind === 'v1') {
-        const v1xCursor = encodeCursor(snapAtT2.snapshot, 1); // force v1x fallback
-        expect(v1xCursor.startsWith('v1x:')).toBe(true);
-        const v1xReplay = await replayFromCursor(db.pool, decodeCursor(v1xCursor), {
-          schema,
-          tenantId: 't-a',
-        });
-        expect(v1xReplay.kind).toBe('events');
-        if (v1xReplay.kind === 'events') {
-          expect(v1xReplay.rows.map((r) => r.entityId)).toContain('slow-tx');
-        }
-      }
+      // The compact v1x fallback is at-least-once: it must still include T1.
+      const v1x = encodeCursor(finalTick.curSnapshot, 1);
+      expect(v1x.startsWith('v1x:')).toBe(true);
+      const v1xReplay = await replayFromCursor(db.pool, decodeCursor(v1x), {
+        schema,
+        tenantId: 't-a',
+      });
+      expect(v1xReplay.kind === 'events' && v1xReplay.rows.map((r) => r.entityId)).toContain(
+        'slow-tx',
+      );
     } finally {
       t1Client.release();
       t2Client.release();
@@ -210,302 +190,516 @@ describe('Real PostgreSQL MVCC, retention, and RLS invariants', () => {
     }
   });
 
-  it('Counterexample 3: proves global outbox seq is NOT in commit order while per-entity version IS strictly monotonic', async () => {
+  it('Demonstration: global outbox seq order is not commit order (why fencing uses per-entity versions, ADR-002)', async () => {
     const schema = await db.createIsolatedSchema();
     await ensureSinvalSchema(db.pool, { schema, txidSpan: 1000n });
-
-    await db.pool.query(`
-      CREATE TABLE "${schema}"."items" (
-        id TEXT PRIMARY KEY,
-        label TEXT NOT NULL,
-        version INT NOT NULL DEFAULT 0
-      )
-    `);
     await db.pool.query(
-      `INSERT INTO "${schema}"."items" (id, label, version) VALUES ('item-1', 'init', 0)`,
+      `CREATE TABLE "${schema}"."items" (id TEXT PRIMARY KEY, label TEXT NOT NULL, version INT NOT NULL DEFAULT 0)`,
     );
+    await db.pool.query(`INSERT INTO "${schema}"."items" (id, label) VALUES ('item-1', 'init')`);
 
     const t1 = await db.pool.connect();
     const t2 = await db.pool.connect();
     try {
-      // T1 allocates lower global seq first (before taking row lock on item-1)
       await t1.query('BEGIN');
-      const emit1 = await emitHint(
-        t1,
-        contract,
-        'item.changed',
-        { tenantId: 't-a', scope: { workspaceId: 'ws-1' }, entityId: 'item-1' },
-        { schema },
-      );
-
-      // T2 allocates higher global seq, updates item-1, and commits FIRST.
+      const emit1 = await emitItem(t1, schema, 'item-1');
       await t2.query('BEGIN');
-      const emit2 = await emitHint(
-        t2,
-        contract,
-        'item.changed',
-        { tenantId: 't-a', scope: { workspaceId: 'ws-1' }, entityId: 'item-1' },
-        { schema },
-      );
-      const res2 = await t2.query<{ label: string; version: number }>(
-        `UPDATE "${schema}"."items" SET label = 'from-t2', version = version + 1 WHERE id = 'item-1' RETURNING label, version`,
+      const emit2 = await emitItem(t2, schema, 'item-1');
+      const res2 = await t2.query<{ version: number }>(
+        `UPDATE "${schema}"."items" SET label = 'from-t2', version = version + 1 WHERE id = 'item-1' RETURNING version`,
       );
       await t2.query('COMMIT');
-
-      // T1 now updates item-1 and commits SECOND (so T1's state is strictly newer!).
-      const res1 = await t1.query<{ label: string; version: number }>(
-        `UPDATE "${schema}"."items" SET label = 'from-t1', version = version + 1 WHERE id = 'item-1' RETURNING label, version`,
+      const res1 = await t1.query<{ version: number }>(
+        `UPDATE "${schema}"."items" SET label = 'from-t1', version = version + 1 WHERE id = 'item-1' RETURNING version`,
       );
       await t1.query('COMMIT');
 
-      // Global seq order is INVERTED relative to commit order:
+      // T1 holds the lower seq yet produced the newer state: a seq-based fence would discard it.
       expect(emit1.seq).toBeLessThan(emit2.seq);
-      // Per-entity version order matches commit order strictly:
-      expect(res2.rows[0]!.version).toBe(1);
-      expect(res1.rows[0]!.version).toBe(2);
-      expect(res1.rows[0]!.label).toBe('from-t1');
+      expect(res1.rows[0]!.version).toBeGreaterThan(res2.rows[0]!.version);
     } finally {
       t1.release();
       t2.release();
     }
   });
 
-  it('Invariant I-1: delivers 100% of committed events with 0 duplicates and 0 aborts under 30 concurrent interleaved writers (poll and notify modes)', async () => {
+  for (const seed of SEEDS) {
     for (const wakeup of ['poll', 'notify'] as const) {
-      const schema = await db.createIsolatedSchema();
-      await ensureSinvalSchema(db.pool, { schema, txidSpan: 500n });
+      it(`Invariant I-1 [seed ${seed}, ${wakeup}]: zero lost events under inverted commit order and mid-stream reconnects`, async () => {
+        const rand = seededRandom(seed * 7919 + (wakeup === 'poll' ? 1 : 2));
+        const schema = await db.createIsolatedSchema();
+        await ensureSinvalSchema(db.pool, { schema, txidSpan: 50n, aheadPartitions: 6 });
 
-      const relayClient = await db.createSessionClient();
-      const deliveredIds: string[] = [];
-      const deliveredSet = new Set<string>();
-      let duplicateCount = 0;
-
-      const relay = new SinvalPgRelay({
-        sessionClient: relayClient,
-        schema,
-        wakeup,
-        minPollMs: 10,
-        maxPollMs: 30,
-        useAdvisoryLock: true,
-        onTick: (tick) => {
-          for (const row of tick.rows) {
-            const id = row.entityId!;
-            if (deliveredSet.has(id)) {
-              duplicateCount += 1;
-            }
-            deliveredSet.add(id);
-            deliveredIds.push(id);
-          }
-        },
-      });
-
-      await relay.initializeCursor();
-      await relay.start();
-
-      const committedIds = new Set<string>();
-      const abortedIds = new Set<string>();
-
-      try {
-        const writers = Array.from({ length: 30 }, async (_, idx) => {
-          const client = await db.pool.connect();
-          const entityId = `w-${wakeup}-${idx}`;
-          const shouldAbort = idx % 6 === 0;
-          // Deterministic staggered delays force heavy commit-order inversion
-          const delayMs = ((idx * 37) % 13) * 15;
-          try {
-            await client.query('BEGIN');
-            await emitHint(
-              client,
-              contract,
-              'item.changed',
-              { tenantId: 't-a', scope: { workspaceId: 'ws-1' }, entityId },
-              { schema, wakeup },
-            );
-            await sleep(delayMs);
-            if (shouldAbort) {
-              await client.query('ROLLBACK');
-              abortedIds.add(entityId);
-            } else {
-              await client.query('COMMIT');
-              committedIds.add(entityId);
-            }
-          } finally {
-            client.release();
-          }
+        const relayClient = await db.createSessionClient();
+        const steady = new ReferenceSubscriber(await getCurrentSnapshot(db.pool));
+        // Chaos has its own PRNG so its sequence does not depend on writer timing, and always drops
+        // on the third live frame so every run exercises at least one mid-stream reconnect.
+        const chaosRand = seededRandom(seed * 104729 + (wakeup === 'poll' ? 3 : 4));
+        let liveFrames = 0;
+        const flaky = new ReferenceSubscriber(
+          await getCurrentSnapshot(db.pool),
+          () => ++liveFrames === 3 || chaosRand() < 0.15,
+        );
+        const relay = new SinvalPgRelay({
+          sessionClient: relayClient,
+          schema,
+          wakeup,
+          minPollMs: 5,
+          maxPollMs: 20,
+          pageSize: 4,
+          txidSpan: 50n,
+          aheadPartitions: 6,
+          useAdvisoryLock: true,
+          onTick: (tick) => {
+            steady.onTick(tick);
+            flaky.onTick(tick);
+          },
+          onError: (err) => {
+            throw err;
+          },
         });
+        await relay.initializeCursor();
+        await relay.start();
 
-        await Promise.all(writers);
-        // Allow relay loop to catch up, then run one final explicit drain tick
-        await sleep(80);
-        await relay.stop();
-        await relay.tickOnce();
+        const committed = new Set<string>();
+        const aborted = new Set<string>();
+        const commitOrder: bigint[] = [];
+        let reconnecting = true;
+        const reconnector = (async () => {
+          while (reconnecting) {
+            await sleep(5 + Math.floor(rand() * 30));
+            await flaky.reconnect(db.pool, schema);
+          }
+        })();
 
-        expect(duplicateCount).toBe(0);
-        expect(deliveredIds.length).toBe(committedIds.size);
-        for (const id of committedIds) {
-          expect(deliveredSet.has(id)).toBe(true);
+        try {
+          const writers = Array.from({ length: 40 }, async (_, idx) => {
+            const client = await db.pool.connect();
+            const entityId = `w-${idx}`;
+            try {
+              await sleep(Math.floor(rand() * 40));
+              await client.query('BEGIN');
+              const { txid } = await emitItem(client, schema, entityId, wakeup);
+              await sleep(Math.floor(rand() * 120));
+              if (rand() < 0.15) {
+                await client.query('ROLLBACK');
+                aborted.add(entityId);
+              } else {
+                await client.query('COMMIT');
+                committed.add(entityId);
+                commitOrder.push(txid);
+              }
+            } finally {
+              client.release();
+            }
+          });
+          await Promise.all(writers);
+          await sleep(60);
+          await relay.stop();
+          await relay.tickOnce();
+          reconnecting = false;
+          await reconnector;
+          await flaky.reconnect(db.pool, schema);
+
+          // The adversarial condition actually happened: some later-committed tx had a lower txid.
+          const inversions = commitOrder.filter((txid, i) =>
+            commitOrder.slice(i + 1).some((t) => t < txid),
+          );
+          expect(inversions.length).toBeGreaterThan(0);
+
+          for (const sub of [steady, flaky]) {
+            for (const id of committed) {
+              expect(sub.deliveredCounts.has(id), `${id} missing`).toBe(true);
+            }
+            for (const id of aborted) {
+              expect(sub.deliveredCounts.has(id)).toBe(false);
+            }
+            expect(sub.resyncCount).toBe(0);
+          }
+          // Exactly once without disconnects; at-least-once (no loss) with them.
+          expect(steady.duplicateCount).toBe(0);
+          expect(steady.deliveredCounts.size).toBe(committed.size);
+          expect(flaky.disconnects).toBeGreaterThan(0);
+        } finally {
+          reconnecting = false;
+          await relay.stop();
+          await relayClient.end();
         }
-        for (const id of abortedIds) {
-          expect(deliveredSet.has(id)).toBe(false);
-        }
-      } finally {
-        await relay.stop();
-        await relayClient.end();
-      }
+      });
     }
-  });
+  }
 
-  it('Invariant I-2: stays live under a stalled cluster xmin, refuses unsafe drops, and runs non-blocking DETACH CONCURRENTLY + resync_required once safe', async () => {
+  it('Invariant I-2: an open emitting transaction blocks neither partition creation nor other writers; interrupted detaches are finalized', async () => {
     const schema = await db.createIsolatedSchema();
-    // Small xid8 span so 40 transactions cross multiple partition boundaries!
-    await ensureSinvalSchema(db.pool, { schema, txidSpan: 15n, aheadPartitions: 6 });
-
-    await db.pool.query(`CREATE TABLE "${schema}"."unrelated_stall" (id INT PRIMARY KEY)`);
+    const span = 20n;
+    await ensureSinvalSchema(db.pool, { schema, txidSpan: span, aheadPartitions: 4 });
 
     const stallClient = await db.pool.connect();
     const relayClient = await db.createSessionClient();
     const maintainerClient = await db.createSessionClient();
-
     const delivered: string[] = [];
-    let oldClientSnap: PgSnapshot;
+    const relay = new SinvalPgRelay({
+      sessionClient: relayClient,
+      schema,
+      useAdvisoryLock: false,
+      maintenanceIntervalMs: null,
+      onTick: (tick) => {
+        for (const row of tickRows([tick])) {
+          delivered.push(row.entityId!);
+        }
+      },
+    });
+    const oldSnap: PgSnapshot = await relay.initializeCursor();
 
     try {
-      const relay = new SinvalPgRelay({
-        sessionClient: relayClient,
-        schema,
-        useAdvisoryLock: false,
-        onTick: (tick) => {
-          for (const row of tick.rows) {
-            if (row.entityId) delivered.push(row.entityId);
-          }
-        },
-      });
-      oldClientSnap = await relay.initializeCursor();
-
-      // 1. Hold open an unrelated write transaction -> stalls pg_snapshot_xmin!
-      await stallClient.query('BEGIN');
-      await stallClient.query(`INSERT INTO "${schema}"."unrelated_stall" (id) VALUES (1)`);
-      const stalledSnap = await getCurrentSnapshot(db.pool);
-      expect(stalledSnap.xip.length).toBeGreaterThanOrEqual(1);
-
-      // 2. Emit & commit 25 outbox events across partition boundaries while xmin is stalled!
-      for (let i = 0; i < 25; i++) {
-        await ensurePartitionHeadroom(db.pool, { schema, txidSpan: 15n, aheadPartitions: 6 });
-        await emitHint(
-          db.pool,
-          contract,
-          'item.changed',
-          { tenantId: 't-a', scope: { workspaceId: 'ws-1' }, entityId: `while-stalled-${i}` },
-          { schema },
-        );
-        await relay.tickOnce();
-      }
-
-      // All 25 committed rows were delivered IMMEDIATELY despite stalled xmin!
-      expect(delivered).toHaveLength(25);
-
-      // 3. Pruning while stalled must NEVER detach a partition covering the stalled xmin!
-      const partsBeforeStallPrune = await listOutboxPartitions(db.pool, schema);
-      const stallPrune = await pruneExpiredPartitions(maintainerClient, {
-        schema,
-        retainMinTxids: 0n,
-      });
-      const remainingAfterStallPrune = await listOutboxPartitions(db.pool, schema);
-      const stalledTxid = stalledSnap.xmin;
-      expect(
-        remainingAfterStallPrune.some((p) => p.loTxid <= stalledTxid && stalledTxid < p.hiTxid),
-      ).toBe(true);
-      expect(stallPrune.minRetainedTxid).toBeLessThanOrEqual(stalledTxid);
-      expect(partsBeforeStallPrune.length).toBeGreaterThanOrEqual(remainingAfterStallPrune.length);
-
-      // 4. Commit the stalled transaction and advance past a partition boundary.
-      await stallClient.query('COMMIT');
-      for (let i = 0; i < 20; i++) {
-        await ensurePartitionHeadroom(db.pool, { schema, txidSpan: 15n, aheadPartitions: 6 });
-        await emitHint(
-          db.pool,
-          contract,
-          'item.changed',
-          { tenantId: 't-a', scope: { workspaceId: 'ws-1' }, entityId: `post-stall-${i}` },
-          { schema },
-        );
+      // Fill a few partitions so there is something old to clean up later.
+      for (let i = 0; i < 45; i++) {
+        await ensurePartitionHeadroom(db.pool, { schema, txidSpan: span, aheadPartitions: 4 });
+        await emitItem(db.pool, schema, `before-${i}`);
       }
       await relay.tickOnce();
 
-      // 5. Now pruneExpiredPartitions runs DETACH CONCURRENTLY + DROP TABLE cleanly!
-      const postPrune = await pruneExpiredPartitions(maintainerClient, {
-        schema,
-        retainMinTxids: 0n,
-        lockTimeoutMs: 2000,
-      });
-      expect(postPrune.detached.length).toBeGreaterThanOrEqual(1);
-      expect(postPrune.minRetainedTxid).toBeGreaterThan(oldClientSnap.xmin);
+      // 1. A long-running transaction that has EMITTED: it holds RowExclusiveLock on the parent.
+      await stallClient.query('BEGIN');
+      const stalled = await emitItem(stallClient, schema, 'stalled');
 
-      // 6. Reconnecting with the expired cursor deterministically returns resync_required!
-      const replay = await replayFromCursor(
-        db.pool,
-        { kind: 'v1', snapshot: oldClientSnap },
-        { schema, tenantId: 't-a' },
+      // 2. Partition creation must not queue behind it (CREATE TABLE ... PARTITION OF would).
+      for (let i = 0; i < 50; i++) {
+        const started = Date.now();
+        const headroom = await ensurePartitionHeadroom(db.pool, {
+          schema,
+          txidSpan: span,
+          aheadPartitions: 4,
+          lockTimeoutMs: 500,
+        });
+        expect(Date.now() - started).toBeLessThan(500);
+        expect(headroom.skippedDueToLockTimeout).toEqual([]);
+        expect(headroom.runwayTxids).toBeGreaterThan(span * 3n);
+        await emitItem(db.pool, schema, `during-${i}`);
+        await relay.tickOnce();
+      }
+      // Committed rows above the stalled xmin are delivered without waiting for it.
+      expect(delivered.filter((d) => d.startsWith('during-'))).toHaveLength(50);
+      expect(delivered).not.toContain('stalled');
+
+      // 3. Cleanup while stalled: partitions wholly below the stalled txid are eligible, but
+      //    DETACH CONCURRENTLY must wait for the open transaction, times out, and is left pending.
+      const stallPrune = await pruneExpiredPartitions(maintainerClient, {
+        schema,
+        lockTimeoutMs: 200,
+        statementTimeoutMs: 1000,
+      });
+      expect(stallPrune.skippedDueToLockTimeout.length).toBeGreaterThan(0);
+      let parts = await listOutboxPartitions(db.pool, schema);
+      expect(parts.some((p) => p.detachPending)).toBe(true);
+      expect(parts.some((p) => p.loTxid <= stalled.txid && stalled.txid < p.hiTxid)).toBe(true);
+
+      // 4. Running cleanup again while still stalled must not throw (old code: 55000 forever).
+      await expect(
+        pruneExpiredPartitions(maintainerClient, {
+          schema,
+          lockTimeoutMs: 200,
+          statementTimeoutMs: 1000,
+        }),
+      ).resolves.toBeDefined();
+
+      // 5. Once the stall commits, it is delivered and the pending detaches are FINALIZEd.
+      await stallClient.query('COMMIT');
+      await relay.tickOnce();
+      expect(delivered).toContain('stalled');
+      const postPrune = await pruneExpiredPartitions(maintainerClient, { schema });
+      expect(postPrune.skippedDueToLockTimeout).toEqual([]);
+      expect(postPrune.detached).toEqual(
+        expect.arrayContaining([...stallPrune.skippedDueToLockTimeout]),
       );
+      parts = await listOutboxPartitions(db.pool, schema);
+      expect(parts.some((p) => p.detachPending)).toBe(false);
+
+      // 6. A client whose cursor predates the dropped partitions gets resync_required.
+      const replay = await replayFromCursor(db.pool, { kind: 'v1', snapshot: oldSnap }, { schema });
       expect(replay.kind).toBe('resync_required');
-      if (replay.kind === 'resync_required') {
-        expect(replay.reason).toBe('retention_expired');
-        expect(replay.minRetainedTxid).toBe(postPrune.minRetainedTxid);
-      }
     } finally {
-      try {
-        await stallClient.query('ROLLBACK');
-      } catch {
-        // already committed
-      }
+      await stallClient.query('ROLLBACK').catch(() => undefined);
       stallClient.release();
       await relayClient.end();
       await maintainerClient.end();
     }
   });
 
-  it('Invariant I-3 (DB layer): enforces FORCE ROW LEVEL SECURITY with zero cross-tenant pool leaks under concurrent load', async () => {
+  it('replay re-checks the retention horizon: cleanup during a replay yields resync_required, not a silent gap', async () => {
+    const schema = await db.createIsolatedSchema();
+    const span = 10n;
+    await ensureSinvalSchema(db.pool, { schema, txidSpan: span, aheadPartitions: 4 });
+    const maintainerClient = await db.createSessionClient();
+    const oldCursor = decodeCursor(encodeCursor(await getCurrentSnapshot(db.pool)));
+
+    try {
+      for (let i = 0; i < 40; i++) {
+        await ensurePartitionHeadroom(db.pool, { schema, txidSpan: span, aheadPartitions: 4 });
+        await emitItem(db.pool, schema, `r-${i}`);
+      }
+
+      // Run partition cleanup right after the replay reads its first page.
+      let diffQueries = 0;
+      const racingExecutor: QueryExecutor = {
+        async query(text, values) {
+          const res = await db.pool.query(text, values as unknown[] | undefined);
+          if (text.includes('pg_visible_in_snapshot') && ++diffQueries === 1) {
+            await pruneExpiredPartitions(maintainerClient, { schema });
+          }
+          return res as never;
+        },
+      };
+
+      const steps = [];
+      for await (const step of streamReplayFromCursor(racingExecutor, oldCursor, {
+        schema,
+        pageSize: 5,
+      })) {
+        steps.push(step);
+      }
+      const pagedRows = steps.flatMap((s) => (s.kind === 'page' ? s.rows : []));
+      // Rows really vanished mid-read...
+      expect(pagedRows.length).toBeLessThan(40);
+      // ...and the replay says so instead of claiming completion.
+      expect(steps.at(-1)!.kind).toBe('resync_required');
+      expect(steps.some((s) => s.kind === 'complete')).toBe(false);
+    } finally {
+      await maintainerClient.end();
+    }
+  });
+
+  it('pages large ticks and replays: only the final page completes a tick', async () => {
+    const schema = await db.createIsolatedSchema();
+    await ensureSinvalSchema(db.pool, { schema, txidSpan: 1000n });
+    const relayClient = await db.createSessionClient();
+    const ticks: SinvalTick[] = [];
+    const relay = new SinvalPgRelay({
+      sessionClient: relayClient,
+      schema,
+      useAdvisoryLock: false,
+      maintenanceIntervalMs: null,
+      pageSize: 1000,
+      onTick: (tick) => {
+        ticks.push(tick);
+      },
+    });
+    const start = await relay.initializeCursor();
+
+    try {
+      // 2,345 hints from a single transaction (one txid, many seqs) plus 5 more transactions.
+      await withTenantTransaction(db.pool, 't-a', async (tx) => {
+        for (let i = 0; i < 2345; i++) {
+          await emitItem(tx, schema, `bulk-${i}`);
+        }
+      });
+      for (let i = 0; i < 5; i++) {
+        await emitItem(db.pool, schema, `single-${i}`);
+      }
+
+      expect(await relay.tickOnce()).toBe(2350);
+      const pages = ticks.filter((t) => t.kind === 'page');
+      expect(pages.map((p) => p.rows.length)).toEqual([1000, 1000, 350]);
+      expect(pages.map((p) => p.final)).toEqual([false, false, true]);
+      expect(new Set(tickRows(ticks).map((r) => r.entityId)).size).toBe(2350);
+
+      let replayed = 0;
+      let pageCount = 0;
+      for await (const step of streamReplayFromCursor(
+        db.pool,
+        { kind: 'v1', snapshot: start },
+        { schema, pageSize: 999 },
+      )) {
+        if (step.kind === 'page') {
+          pageCount += 1;
+          expect(step.rows.length).toBeLessThanOrEqual(999);
+          replayed += step.rows.length;
+        }
+      }
+      expect(pageCount).toBe(3);
+      expect(replayed).toBe(2350);
+    } finally {
+      await relayClient.end();
+    }
+  });
+
+  it('partition runway: without maintenance emits fail once runway is used up; the relay tops it up automatically', async () => {
+    const schema = await db.createIsolatedSchema();
+    const span = 10n;
+    await ensureSinvalSchema(db.pool, { schema, txidSpan: span, aheadPartitions: 2 });
+
+    // Hazard: burn through the runway with nobody maintaining it.
+    let failure: unknown;
+    for (let i = 0; i < 60 && failure === undefined; i++) {
+      try {
+        await emitItem(db.pool, schema, `burn-${i}`);
+      } catch (err) {
+        failure = err;
+      }
+    }
+    expect(String(failure)).toMatch(/no partition of relation/);
+
+    // Fix: a running relay keeps the runway topped up between maintenance intervals.
+    const relayClient = await db.createSessionClient();
+    const events: SinvalRelayEvent[] = [];
+    const relay = new SinvalPgRelay({
+      sessionClient: relayClient,
+      schema,
+      useAdvisoryLock: false,
+      minPollMs: 2,
+      maxPollMs: 5,
+      txidSpan: span,
+      aheadPartitions: 4,
+      maintenanceIntervalMs: 3_600_000,
+      onTick: () => undefined,
+      onEvent: (e) => events.push(e),
+      onError: (err) => {
+        throw err;
+      },
+    });
+    await relay.start();
+    try {
+      await sleep(50);
+      for (let i = 0; i < 120; i++) {
+        await emitItem(db.pool, schema, `kept-${i}`);
+        await sleep(3);
+      }
+      expect(events.filter((e) => e.type === 'headroom').length).toBeGreaterThan(2);
+    } finally {
+      await relay.stop();
+      await relayClient.end();
+    }
+  });
+
+  it('relay survives a terminated session when given a connect factory, and stops loudly with a fixed client', async () => {
+    const schema = await db.createIsolatedSchema();
+    await ensureSinvalSchema(db.pool, { schema, txidSpan: 1000n });
+    const appName = `sinval_relay_${schema.slice(-8)}`;
+    const connect = async () => {
+      const client = await db.createSessionClient();
+      await client.query(`SET application_name = '${appName}'`);
+      return client;
+    };
+    const terminateRelay = () =>
+      db.pool.query(
+        `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1`,
+        [appName],
+      );
+
+    const delivered = new Set<string>();
+    const events: SinvalRelayEvent[] = [];
+    const relay = new SinvalPgRelay({
+      connect,
+      schema,
+      minPollMs: 5,
+      maxPollMs: 20,
+      maintenanceIntervalMs: null,
+      onTick: (tick) => {
+        for (const row of tickRows([tick])) delivered.add(row.entityId!);
+      },
+      onEvent: (e) => events.push(e),
+    });
+    // Pin the starting cursor first: a fresh relay starts from "now", so an emit racing the
+    // loop's first snapshot would (correctly) not be delivered.
+    await relay.initializeCursor();
+    await relay.start();
+    try {
+      await emitItem(db.pool, schema, 'before-kill');
+      await sleep(100);
+      await terminateRelay();
+      await emitItem(db.pool, schema, 'after-kill');
+      for (let i = 0; i < 100 && !delivered.has('after-kill'); i++) await sleep(20);
+
+      expect(delivered).toContain('before-kill');
+      expect(delivered).toContain('after-kill');
+      expect(events.some((e) => e.type === 'connection_lost')).toBe(true);
+      expect(events.some((e) => e.type === 'reconnected')).toBe(true);
+      expect(events.filter((e) => e.type === 'leader_acquired').length).toBeGreaterThanOrEqual(2);
+      expect(relay.isLeader).toBe(true);
+    } finally {
+      await relay.stop();
+    }
+
+    // Fixed client: no way to reconnect, so the relay must stop and report, not spin forever.
+    const fixed = await connect();
+    const errors: unknown[] = [];
+    const fixedRelay = new SinvalPgRelay({
+      sessionClient: fixed,
+      schema,
+      minPollMs: 5,
+      maxPollMs: 20,
+      maintenanceIntervalMs: null,
+      onTick: () => undefined,
+      onError: (err) => errors.push(err),
+    });
+    await fixedRelay.start();
+    await sleep(60);
+    expect(fixedRelay.isLeader).toBe(true);
+    await terminateRelay();
+    for (let i = 0; i < 100 && fixedRelay.isRunning; i++) await sleep(20);
+    expect(fixedRelay.isRunning).toBe(false);
+    expect(fixedRelay.isLeader).toBe(false);
+    expect(errors.length).toBeGreaterThan(0);
+    await fixedRelay.stop();
+  });
+
+  it('fromDrizzle: emit commits and rolls back with the Drizzle transaction; the root db is rejected', async () => {
+    const schema = await db.createIsolatedSchema();
+    await ensureSinvalSchema(db.pool, { schema, txidSpan: 1000n });
+    const orm = drizzle(db.pool);
+    const count = async (id: string) =>
+      (
+        await db.pool.query(
+          `SELECT count(*)::int AS n FROM "${schema}"."sinval_outbox" WHERE entity_id = $1`,
+          [id],
+        )
+      ).rows[0].n as number;
+
+    const committedTxid = await orm.transaction(async (tx) => {
+      const res = await tx.execute(sql`SELECT pg_current_xact_id()::text AS xid`);
+      const { txid } = await emitItem(fromDrizzle(tx), schema, 'drizzle-commit');
+      expect(txid.toString()).toBe((res.rows[0] as { xid: string }).xid);
+      return txid;
+    });
+    expect(committedTxid).toBeGreaterThan(0n);
+    expect(await count('drizzle-commit')).toBe(1);
+
+    await expect(
+      orm.transaction(async (tx) => {
+        await emitItem(fromDrizzle(tx), schema, 'drizzle-rollback');
+        throw new Error('domain failure');
+      }),
+    ).rejects.toThrow('domain failure');
+    expect(await count('drizzle-rollback')).toBe(0);
+
+    expect(() => fromDrizzle(orm as never)).toThrow(/root Drizzle `db`/);
+  });
+
+  it('Invariant I-3 (DB layer): FORCE ROW LEVEL SECURITY with zero cross-tenant reads or GUC leaks across pooled connections', async () => {
     const schema = await db.createIsolatedSchema();
     const roleName = `sinval_rls_${schema.slice(-6)}`;
 
-    // Superuser must fail assertNonBypassRlsRole
     await expect(assertNonBypassRlsRole(db.pool)).rejects.toThrow(/bypasses PostgreSQL RLS/);
 
-    await db.pool.query(`
-      CREATE ROLE "${roleName}" LOGIN PASSWORD 'rls_test_pw' NOSUPERUSER NOBYPASSRLS
-    `);
+    await db.pool.query(
+      `CREATE ROLE "${roleName}" LOGIN PASSWORD 'rls_test_pw' NOSUPERUSER NOBYPASSRLS`,
+    );
     await db.pool.query(`GRANT USAGE ON SCHEMA "${schema}" TO "${roleName}"`);
-    await db.pool.query(`
-      CREATE TABLE "${schema}"."notes" (
-        id TEXT PRIMARY KEY,
-        tenant_id TEXT NOT NULL,
-        body TEXT NOT NULL
-      )
-    `);
+    await db.pool.query(
+      `CREATE TABLE "${schema}"."notes" (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, body TEXT NOT NULL)`,
+    );
     await db.pool.query(`ALTER TABLE "${schema}"."notes" ENABLE ROW LEVEL SECURITY`);
     await db.pool.query(`ALTER TABLE "${schema}"."notes" FORCE ROW LEVEL SECURITY`);
     await db.pool.query(`
       CREATE POLICY tenant_isolation ON "${schema}"."notes"
-      AS RESTRICTIVE
       USING (tenant_id = nullif(current_setting('app.tenant_id', true), ''))
       WITH CHECK (tenant_id = nullif(current_setting('app.tenant_id', true), ''))
-    `);
-    await db.pool.query(`
-      CREATE POLICY tenant_allow ON "${schema}"."notes"
-      AS PERMISSIVE
-      FOR ALL
-      TO "${roleName}"
-      USING (true)
-      WITH CHECK (true)
     `);
     await db.pool.query(
       `GRANT SELECT, INSERT, UPDATE, DELETE ON "${schema}"."notes" TO "${roleName}"`,
     );
-
     await db.pool.query(
-      `INSERT INTO "${schema}"."notes" (id, tenant_id, body) VALUES
-        ('n-a1', 'tenant-a', 'secret-a'),
-        ('n-b1', 'tenant-b', 'secret-b')`,
+      `INSERT INTO "${schema}"."notes" (id, tenant_id, body) VALUES ('n-a1', 'tenant-a', 'secret-a'), ('n-b1', 'tenant-b', 'secret-b')`,
     );
 
     const parsed = new URL(db.connectionString);
@@ -516,30 +710,34 @@ describe('Real PostgreSQL MVCC, retention, and RLS invariants', () => {
     try {
       await expect(assertNonBypassRlsRole(appPool)).resolves.toEqual({ roleName });
 
-      // Hammer 4 pooled connections with 40 alternating Tenant A / Tenant B transactions
       const checks = Array.from({ length: 40 }, async (_, idx) => {
         const tenant = idx % 2 === 0 ? 'tenant-a' : 'tenant-b';
         const expectedId = tenant === 'tenant-a' ? 'n-a1' : 'n-b1';
         const forbiddenId = tenant === 'tenant-a' ? 'n-b1' : 'n-a1';
-
         const rows = await withTenantTransaction(appPool, tenant, async (tx) => {
-          const all = await tx.query<{ id: string; tenant_id: string }>(
-            `SELECT id, tenant_id FROM "${schema}"."notes"`,
-          );
-          const directProbe = await tx.query<{ id: string }>(
-            `SELECT id FROM "${schema}"."notes" WHERE id = $1`,
-            [forbiddenId],
-          );
-          expect(directProbe.rows).toHaveLength(0);
-          return all.rows;
+          const probe = await tx.query(`SELECT id FROM "${schema}"."notes" WHERE id = $1`, [
+            forbiddenId,
+          ]);
+          expect(probe.rows).toHaveLength(0);
+          return (await tx.query<{ id: string }>(`SELECT id FROM "${schema}"."notes"`)).rows;
         });
-
-        expect(rows).toHaveLength(1);
-        expect(rows[0]!.id).toBe(expectedId);
-        expect(rows[0]!.tenant_id).toBe(tenant);
+        expect(rows.map((r) => r.id)).toEqual([expectedId]);
       });
-
       await Promise.all(checks);
+
+      // After the transactions, no pooled connection still carries a tenant: reads see nothing.
+      const leaks = await Promise.all(
+        Array.from({ length: 8 }, () =>
+          appPool.query<{ tenant: string | null; n: number }>(
+            `SELECT nullif(current_setting('app.tenant_id', true), '') AS tenant,
+                    (SELECT count(*)::int FROM "${schema}"."notes") AS n`,
+          ),
+        ),
+      );
+      for (const res of leaks) {
+        expect(res.rows[0]!.tenant).toBeNull();
+        expect(res.rows[0]!.n).toBe(0);
+      }
     } finally {
       await appPool.end();
       await db.pool.query(`DROP TABLE "${schema}"."notes"`);

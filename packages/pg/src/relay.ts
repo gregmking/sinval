@@ -9,25 +9,68 @@ import { type Client } from 'pg';
 import { DEFAULT_NOTIFY_CHANNEL, type SinvalWakeupMode } from './emit.js';
 import {
   DEFAULT_AHEAD_PARTITIONS,
+  DEFAULT_LOCK_TIMEOUT_MS,
   DEFAULT_TXID_SPAN,
   assertValidIdent,
   ensurePartitionHeadroom,
   pruneExpiredPartitions,
+  type PartitionHeadroomResult,
+  type PrunePartitionsResult,
 } from './schema.js';
-import { getCurrentSnapshot, readSnapshotDiff } from './snapshot-queries.js';
+import {
+  DEFAULT_PAGE_SIZE,
+  getCurrentSnapshot,
+  iterateDiff,
+  readMinRetainedTxid,
+} from './snapshot-queries.js';
 
-export interface SinvalTick {
-  readonly prevSnapshot: PgSnapshot;
-  readonly curSnapshot: PgSnapshot;
-  readonly rows: readonly SinvalOutboxRow[];
-}
+/**
+ * Output of one relay tick, delivered in order to `onTick`.
+ *
+ * A tick from `prevSnapshot` to `curSnapshot` is split into pages of at most `pageSize` rows.
+ * Only the page with `final: true` completes the tick: a consumer must not advance a subscriber's
+ * cursor to `curSnapshot` before it (ADR-002, per-frame cursor rule). A final page may be empty:
+ * the snapshot still advanced, which lets hubs move idle cursors forward.
+ */
+export type SinvalTick =
+  | {
+      readonly kind: 'page';
+      readonly prevSnapshot: PgSnapshot;
+      readonly curSnapshot: PgSnapshot;
+      readonly rows: readonly SinvalOutboxRow[];
+      readonly final: boolean;
+    }
+  | {
+      /**
+       * The relay's own cursor fell behind `min_retained_txid` (for example it was down longer
+       * than retention, or cleanup ran with `persistLeaderSnapshot: false`). Rows may be missing,
+       * so every subscriber must resync.
+       */
+      readonly kind: 'resync_required';
+      readonly prevSnapshot: PgSnapshot;
+      readonly curSnapshot: PgSnapshot;
+      readonly minRetainedTxid: bigint;
+    };
+
+/** Structured operational events for logging and metrics. */
+export type SinvalRelayEvent =
+  | { readonly type: 'leader_acquired'; readonly snapshot: PgSnapshot }
+  | { readonly type: 'connection_lost'; readonly error: unknown }
+  | { readonly type: 'reconnected' }
+  | { readonly type: 'headroom'; readonly result: PartitionHeadroomResult }
+  | { readonly type: 'runway_low'; readonly runwayTxids: bigint; readonly thresholdTxids: bigint }
+  | { readonly type: 'prune'; readonly result: PrunePartitionsResult };
 
 export interface SinvalPgRelayOptions {
   /**
-   * Dedicated session-mode `pg.Client` (NOT a PgBouncer transaction-pooled client,
-   * because session advisory locks and `LISTEN` require session affinity; ADR-002).
+   * Dedicated session-mode `pg.Client` (NOT a PgBouncer transaction-pooled client: session
+   * advisory locks and `LISTEN` need session affinity; ADR-002). If this connection is lost the
+   * relay stops and reports the error through `onError`. Provide `connect` instead to let the
+   * relay reconnect on its own.
    */
-  readonly sessionClient: Client;
+  readonly sessionClient?: Client;
+  /** Factory for a connected session-mode `pg.Client`, used initially and after connection loss. */
+  readonly connect?: () => Promise<Client>;
   readonly schema?: string;
   /** Wakeup mode: `'poll'` (default) or `'notify'`. */
   readonly wakeup?: SinvalWakeupMode;
@@ -36,55 +79,94 @@ export interface SinvalPgRelayOptions {
   readonly minPollMs?: number;
   /** Maximum idle poll backoff in ms. Defaults to 250ms. */
   readonly maxPollMs?: number;
+  /** Maximum rows per `onTick` page. Defaults to 1000. */
+  readonly pageSize?: number;
   /** Acquire a session advisory lock so only one leader drains the outbox. Defaults to true. */
   readonly useAdvisoryLock?: boolean;
-  /** 64-bit advisory lock key. Defaults to 73696e76616c (ASCII "sinval"). */
+  /** 64-bit advisory lock key. Defaults to 0x73696e76616c (ASCII "sinval"). */
   readonly advisoryLockKey?: bigint;
-  /** Persist `leader_snapshot` in `sinval_meta` after each non-empty tick. Defaults to true. */
+  /**
+   * Persist `leader_snapshot` in `sinval_meta` after each completed tick. Defaults to true.
+   * Partition cleanup never drops rows above the persisted leader snapshot, so turning this off
+   * removes that protection.
+   */
   readonly persistLeaderSnapshot?: boolean;
-  /** Optional automatic partition maintenance cadence in ms. Disabled when omitted. */
-  readonly maintenanceIntervalMs?: number;
+  /**
+   * Partition maintenance cadence (create runway, drop expired partitions) in ms. Defaults to
+   * 60_000. `null` disables it, in which case you must run `ensurePartitionHeadroom` and
+   * `pruneExpiredPartitions` yourself: with no default partition, running out of partitions makes
+   * every `emit()` (and so the caller's transaction) fail.
+   */
+  readonly maintenanceIntervalMs?: number | null;
   readonly txidSpan?: bigint;
   readonly aheadPartitions?: number;
+  /** Retention for disconnected-client catch-up. Defaults to 1 hour. */
+  readonly retainForMs?: number;
   readonly retainMinTxids?: bigint;
+  /** `lock_timeout` for partition attach/detach. Defaults to 1000ms. */
   readonly lockTimeoutMs?: number;
+  /** `statement_timeout` for partition detach. Defaults to 5000ms. */
+  readonly statementTimeoutMs?: number;
   readonly onTick: (tick: SinvalTick) => Promise<void> | void;
   readonly onError?: (err: unknown) => void;
+  readonly onEvent?: (event: SinvalRelayEvent) => void;
 }
 
 const DEFAULT_ADVISORY_LOCK_KEY = 0x73696e76616cn;
+const DEFAULT_MAINTENANCE_INTERVAL_MS = 60_000;
+const DEFAULT_RETAIN_FOR_MS = 60 * 60 * 1000;
+
+/** SQLSTATEs meaning the server ended this session (admin_shutdown, crash_shutdown, cannot_connect_now). */
+const SESSION_LOST_CODES = new Set(['57P01', '57P02', '57P03']);
+
+class ConnectionLostError extends Error {
+  constructor(cause: unknown) {
+    super('sinval relay session connection was lost.', { cause });
+    this.name = 'ConnectionLostError';
+  }
+}
 
 /**
  * Snapshot-diff PostgreSQL outbox relay (ADR-002).
  *
- * Uses PgQ-style `(prevSnapshot, curSnapshot)` diffs over `xid8`, avoiding both
- * sequence commit-order gaps and unbounded speculative dedup buffers.
+ * Uses PgQ-style `(prevSnapshot, curSnapshot)` diffs over `xid8`, avoiding both sequence
+ * commit-order gaps and unbounded speculative dedup buffers. Delivery to `onTick` is
+ * at-least-once across crashes and failover, and exactly-once otherwise.
  */
 export class SinvalPgRelay {
-  private readonly client: Client;
+  private client: Client | null;
+  private clientBroken = false;
+  private readonly connectFactory: (() => Promise<Client>) | undefined;
   private readonly schema: string;
   private readonly wakeup: SinvalWakeupMode;
   private readonly notifyChannel: string;
   private readonly minPollMs: number;
   private readonly maxPollMs: number;
+  private readonly pageSize: number;
   private readonly useAdvisoryLock: boolean;
   private readonly advisoryLockKey: bigint;
   private readonly persistLeaderSnapshot: boolean;
-  private readonly maintenanceIntervalMs: number | undefined;
+  private readonly maintenanceIntervalMs: number | null;
   private readonly txidSpan: bigint;
   private readonly aheadPartitions: number;
+  private readonly retainForMs: number;
   private readonly retainMinTxids: bigint;
   private readonly lockTimeoutMs: number;
+  private readonly statementTimeoutMs: number | undefined;
   private readonly onTick: (tick: SinvalTick) => Promise<void> | void;
   private readonly onError: ((err: unknown) => void) | undefined;
+  private readonly onEvent: ((event: SinvalRelayEvent) => void) | undefined;
 
   private prevSnapshot: PgSnapshot | null = null;
   private running = false;
   private holdingLock = false;
+  private listening = false;
   private currentDelayMs: number;
   private wakeResolve: (() => void) | null = null;
   private loopPromise: Promise<void> | null = null;
   private lastMaintenanceAt = 0;
+  /** Upper edge of contiguous partition coverage from the last headroom check. */
+  private runwayEdge: bigint | null = null;
 
   private readonly onNotification = (msg: { channel: string }): void => {
     if (msg.channel === this.notifyChannel) {
@@ -92,8 +174,24 @@ export class SinvalPgRelay {
     }
   };
 
+  private readonly onClientError = (err: unknown): void => {
+    // Without a listener, node-postgres' 'error' event would crash the process.
+    this.clientBroken = true;
+    this.onEvent?.({ type: 'connection_lost', error: err });
+    this.wakeNow();
+  };
+
+  private readonly onClientEnd = (): void => {
+    this.clientBroken = true;
+    this.wakeNow();
+  };
+
   constructor(options: SinvalPgRelayOptions) {
-    this.client = options.sessionClient;
+    if ((options.sessionClient === undefined) === (options.connect === undefined)) {
+      throw new Error('Provide exactly one of `sessionClient` or `connect`.');
+    }
+    this.client = options.sessionClient ?? null;
+    this.connectFactory = options.connect;
     this.schema = assertValidIdent(options.schema ?? 'public', 'schema name');
     this.wakeup = options.wakeup ?? 'poll';
     this.notifyChannel = assertValidIdent(
@@ -102,33 +200,52 @@ export class SinvalPgRelay {
     );
     this.minPollMs = options.minPollMs ?? 25;
     this.maxPollMs = options.maxPollMs ?? 250;
+    this.pageSize = options.pageSize ?? DEFAULT_PAGE_SIZE;
     this.useAdvisoryLock = options.useAdvisoryLock ?? true;
     this.advisoryLockKey = options.advisoryLockKey ?? DEFAULT_ADVISORY_LOCK_KEY;
     this.persistLeaderSnapshot = options.persistLeaderSnapshot ?? true;
-    this.maintenanceIntervalMs = options.maintenanceIntervalMs;
+    this.maintenanceIntervalMs =
+      options.maintenanceIntervalMs === undefined
+        ? DEFAULT_MAINTENANCE_INTERVAL_MS
+        : options.maintenanceIntervalMs;
     this.txidSpan = options.txidSpan ?? DEFAULT_TXID_SPAN;
     this.aheadPartitions = options.aheadPartitions ?? DEFAULT_AHEAD_PARTITIONS;
+    this.retainForMs = options.retainForMs ?? DEFAULT_RETAIN_FOR_MS;
     this.retainMinTxids = options.retainMinTxids ?? 0n;
-    this.lockTimeoutMs = options.lockTimeoutMs ?? 2000;
+    this.lockTimeoutMs = options.lockTimeoutMs ?? DEFAULT_LOCK_TIMEOUT_MS;
+    this.statementTimeoutMs = options.statementTimeoutMs;
     this.onTick = options.onTick;
     this.onError = options.onError;
+    this.onEvent = options.onEvent;
     this.currentDelayMs = this.minPollMs;
+    if (this.client) {
+      this.attachClient(this.client);
+    }
   }
 
   get lastSnapshot(): PgSnapshot | null {
     return this.prevSnapshot;
   }
 
+  /** True only while this relay holds a healthy session and (if enabled) the advisory lock. */
   get isLeader(): boolean {
+    if (this.client === null || this.clientBroken) {
+      return false;
+    }
     return !this.useAdvisoryLock || this.holdingLock;
   }
 
+  get isRunning(): boolean {
+    return this.running;
+  }
+
   /**
-   * Initialize `prevSnapshot` from `sinval_meta.leader_snapshot` (or current
-   * PostgreSQL snapshot on first boot).
+   * Initialize `prevSnapshot` from `sinval_meta.leader_snapshot` (or the current PostgreSQL
+   * snapshot on first boot).
    */
   async initializeCursor(): Promise<PgSnapshot> {
-    const res = await this.client.query<{ leader_snapshot: string | null }>(
+    const client = await this.ensureClient();
+    const res = await client.query<{ leader_snapshot: string | null }>(
       `SELECT leader_snapshot::text AS leader_snapshot
        FROM "${this.schema}"."sinval_meta"
        WHERE id = 1`,
@@ -138,7 +255,7 @@ export class SinvalPgRelay {
       this.prevSnapshot = parsePgSnapshot(saved);
       return this.prevSnapshot;
     }
-    const cur = await getCurrentSnapshot(this.client);
+    const cur = await getCurrentSnapshot(client);
     this.prevSnapshot = cur;
     if (this.persistLeaderSnapshot) {
       await this.persistSnapshot(cur);
@@ -147,42 +264,74 @@ export class SinvalPgRelay {
   }
 
   /**
-   * Execute a single snapshot-diff poll tick. Returns `null` if the snapshot did
-   * not advance since the previous tick.
+   * Execute one snapshot-diff tick, delivering pages to `onTick`. Returns the number of rows
+   * delivered, or `null` if the snapshot did not advance.
    */
-  async tickOnce(): Promise<SinvalTick | null> {
+  async tickOnce(): Promise<number | null> {
     if (this.prevSnapshot === null) {
       await this.initializeCursor();
     }
+    const client = await this.ensureClient();
     const prev = this.prevSnapshot!;
-    const cur = await getCurrentSnapshot(this.client);
+    const cur = await getCurrentSnapshot(client);
     if (snapshotsEqual(prev, cur)) {
       return null;
     }
 
-    const rows = await readSnapshotDiff(this.client, prev, cur, { schema: this.schema });
-    const tick: SinvalTick = { prevSnapshot: prev, curSnapshot: cur, rows };
-    await this.onTick(tick);
-
-    this.prevSnapshot = cur;
-    if (this.persistLeaderSnapshot) {
-      await this.persistSnapshot(cur);
+    let delivered = 0;
+    let minRetained = await readMinRetainedTxid(client, this.schema);
+    if (prev.xmin >= minRetained) {
+      let pending: SinvalOutboxRow[] | null = null;
+      for await (const rows of iterateDiff(client, { kind: 'v1', snapshot: prev }, cur, {
+        schema: this.schema,
+        pageSize: this.pageSize,
+      })) {
+        // Hold one page back so the last one can be flagged `final`.
+        if (pending !== null) {
+          await this.onTick({
+            kind: 'page',
+            prevSnapshot: prev,
+            curSnapshot: cur,
+            rows: pending,
+            final: false,
+          });
+          delivered += pending.length;
+        }
+        pending = rows;
+      }
+      // Re-check: cleanup may have advanced the horizon past `prev` while we were reading.
+      minRetained = await readMinRetainedTxid(client, this.schema);
+      if (prev.xmin >= minRetained) {
+        const rows = pending ?? [];
+        await this.onTick({
+          kind: 'page',
+          prevSnapshot: prev,
+          curSnapshot: cur,
+          rows,
+          final: true,
+        });
+        delivered += rows.length;
+        await this.advanceTo(cur);
+        return delivered;
+      }
     }
-    return tick;
+
+    await this.onTick({
+      kind: 'resync_required',
+      prevSnapshot: prev,
+      curSnapshot: cur,
+      minRetainedTxid: minRetained,
+    });
+    await this.advanceTo(cur);
+    return delivered;
   }
 
-  async start(): Promise<void> {
-    if (this.running) {
-      return;
+  start(): Promise<void> {
+    if (!this.running) {
+      this.running = true;
+      this.loopPromise = this.runLoop();
     }
-    this.running = true;
-
-    if (this.wakeup === 'notify') {
-      this.client.on('notification', this.onNotification);
-      await this.client.query(`LISTEN "${this.notifyChannel}"`);
-    }
-
-    this.loopPromise = this.runLoop();
+    return Promise.resolve();
   }
 
   async stop(): Promise<void> {
@@ -197,24 +346,90 @@ export class SinvalPgRelay {
       this.loopPromise = null;
     }
 
-    if (this.wakeup === 'notify') {
-      this.client.off('notification', this.onNotification);
-      try {
-        await this.client.query(`UNLISTEN "${this.notifyChannel}"`);
-      } catch {
-        // Ignore teardown errors if the session socket is already closed.
+    const client = this.client;
+    if (client !== null && !this.clientBroken) {
+      if (this.listening) {
+        try {
+          await client.query(`UNLISTEN "${this.notifyChannel}"`);
+        } catch {
+          // The session may already be closing.
+        }
+      }
+      if (this.holdingLock) {
+        try {
+          await client.query('SELECT pg_advisory_unlock($1::bigint)', [
+            this.advisoryLockKey.toString(),
+          ]);
+        } catch {
+          // Session termination releases advisory locks automatically.
+        }
       }
     }
+    this.listening = false;
+    this.holdingLock = false;
+  }
 
-    if (this.holdingLock) {
-      this.holdingLock = false;
-      try {
-        await this.client.query('SELECT pg_advisory_unlock($1::bigint)', [
-          this.advisoryLockKey.toString(),
-        ]);
-      } catch {
-        // Session termination releases PostgreSQL advisory locks automatically.
-      }
+  private attachClient(client: Client): void {
+    client.on('error', this.onClientError);
+    client.on('end', this.onClientEnd);
+    client.on('notification', this.onNotification);
+  }
+
+  private detachClient(client: Client): void {
+    client.off('error', this.onClientError);
+    client.off('end', this.onClientEnd);
+    client.off('notification', this.onNotification);
+  }
+
+  private async ensureClient(): Promise<Client> {
+    if (this.clientBroken) {
+      throw new ConnectionLostError(undefined);
+    }
+    if (this.client !== null) {
+      return this.client;
+    }
+    if (!this.connectFactory) {
+      throw new Error('sinval relay has no session connection.');
+    }
+    const client = await this.connectFactory();
+    this.attachClient(client);
+    this.client = client;
+    this.clientBroken = false;
+    return client;
+  }
+
+  /** Drop all session state after the connection died; leadership must be re-acquired. */
+  private handleConnectionLost(err: unknown): void {
+    const client = this.client;
+    if (client !== null) {
+      this.detachClient(client);
+      // Keep a no-op listener so a late 'error' on the dead socket cannot crash the process.
+      client.on('error', () => undefined);
+      client.end().catch(() => undefined);
+    }
+    this.client = null;
+    this.clientBroken = false;
+    this.holdingLock = false;
+    this.listening = false;
+    this.prevSnapshot = null;
+    this.runwayEdge = null;
+    if (!(err instanceof ConnectionLostError)) {
+      this.onEvent?.({ type: 'connection_lost', error: err });
+    }
+  }
+
+  private isConnectionLoss(err: unknown): boolean {
+    if (this.clientBroken || err instanceof ConnectionLostError) {
+      return true;
+    }
+    const code = (err as { code?: unknown } | null)?.code;
+    return typeof code === 'string' && SESSION_LOST_CODES.has(code);
+  }
+
+  private async advanceTo(cur: PgSnapshot): Promise<void> {
+    this.prevSnapshot = cur;
+    if (this.persistLeaderSnapshot) {
+      await this.persistSnapshot(cur);
     }
   }
 
@@ -231,43 +446,49 @@ export class SinvalPgRelay {
       return;
     }
     await new Promise<void>((resolve) => {
+      const done = (): void => {
+        clearTimeout(timer);
+        resolve();
+      };
       const timer = setTimeout(() => {
         if (this.wakeResolve === done) {
           this.wakeResolve = null;
         }
         resolve();
       }, ms);
-      const done = (): void => {
-        clearTimeout(timer);
-        resolve();
-      };
       this.wakeResolve = done;
     });
   }
 
-  private async tryAcquireLeaderLock(): Promise<boolean> {
-    if (!this.useAdvisoryLock) {
+  private async ensureListening(client: Client): Promise<void> {
+    if (this.wakeup === 'notify' && !this.listening) {
+      await client.query(`LISTEN "${this.notifyChannel}"`);
+      this.listening = true;
+    }
+  }
+
+  private async tryAcquireLeaderLock(client: Client): Promise<boolean> {
+    if (!this.useAdvisoryLock || this.holdingLock) {
       return true;
     }
-    if (this.holdingLock) {
-      return true;
-    }
-    const res = await this.client.query<{ acquired: boolean }>(
+    const res = await client.query<{ acquired: boolean }>(
       'SELECT pg_try_advisory_lock($1::bigint) AS acquired',
       [this.advisoryLockKey.toString()],
     );
-    const acquired = res.rows[0]?.acquired === true;
-    if (acquired) {
-      this.holdingLock = true;
-      // Reload persisted snapshot on leadership acquisition for clean failover.
-      this.prevSnapshot = null;
-      await this.initializeCursor();
+    if (res.rows[0]?.acquired !== true) {
+      return false;
     }
-    return acquired;
+    this.holdingLock = true;
+    // Resume from the persisted snapshot so failover re-delivers rather than skips.
+    this.prevSnapshot = null;
+    const snap = await this.initializeCursor();
+    this.onEvent?.({ type: 'leader_acquired', snapshot: snap });
+    return true;
   }
 
   private async persistSnapshot(snap: PgSnapshot): Promise<void> {
-    await this.client.query(
+    const client = await this.ensureClient();
+    await client.query(
       `UPDATE "${this.schema}"."sinval_meta"
        SET leader_snapshot = $1::pg_snapshot, updated_at = now()
        WHERE id = 1`,
@@ -275,49 +496,95 @@ export class SinvalPgRelay {
     );
   }
 
-  private async maybeRunMaintenance(): Promise<void> {
-    if (this.maintenanceIntervalMs === undefined) {
-      return;
-    }
-    const now = Date.now();
-    if (now - this.lastMaintenanceAt < this.maintenanceIntervalMs) {
-      return;
-    }
-    this.lastMaintenanceAt = now;
-    await ensurePartitionHeadroom(this.client, {
+  private async runHeadroom(client: Client): Promise<void> {
+    const result = await ensurePartitionHeadroom(client, {
       schema: this.schema,
       txidSpan: this.txidSpan,
       aheadPartitions: this.aheadPartitions,
+      lockTimeoutMs: this.lockTimeoutMs,
     });
-    await pruneExpiredPartitions(this.client, {
+    this.runwayEdge = result.currentTxid + result.runwayTxids;
+    this.onEvent?.({ type: 'headroom', result });
+    if (result.runwayTxids < this.txidSpan) {
+      this.onEvent?.({
+        type: 'runway_low',
+        runwayTxids: result.runwayTxids,
+        thresholdTxids: this.txidSpan,
+      });
+    }
+  }
+
+  private async maybeRunMaintenance(client: Client): Promise<void> {
+    if (this.maintenanceIntervalMs === null) {
+      return;
+    }
+    const now = Date.now();
+    const intervalDue = now - this.lastMaintenanceAt >= this.maintenanceIntervalMs;
+    // Top up runway as soon as half of it is used, not just on the interval (ADR-003).
+    const cur = this.prevSnapshot;
+    const halfRunway = this.txidSpan * BigInt(Math.max(1, Math.ceil(this.aheadPartitions / 2)));
+    const runwayDue =
+      this.runwayEdge === null || (cur !== null && cur.xmax + halfRunway >= this.runwayEdge);
+
+    if (!intervalDue && !runwayDue) {
+      return;
+    }
+    await this.runHeadroom(client);
+    if (!intervalDue) {
+      return;
+    }
+    this.lastMaintenanceAt = now;
+    const result = await pruneExpiredPartitions(client, {
       schema: this.schema,
+      retainForMs: this.retainForMs,
       retainMinTxids: this.retainMinTxids,
       lockTimeoutMs: this.lockTimeoutMs,
+      ...(this.statementTimeoutMs !== undefined
+        ? { statementTimeoutMs: this.statementTimeoutMs }
+        : {}),
       ...(this.prevSnapshot ? { safeLeaderXmin: this.prevSnapshot.xmin } : {}),
     });
+    this.onEvent?.({ type: 'prune', result });
   }
 
   private async runLoop(): Promise<void> {
+    let reconnectDelayMs = this.minPollMs;
     while (this.running) {
       try {
-        const isLeader = await this.tryAcquireLeaderLock();
-        if (!isLeader) {
+        const wasDisconnected = this.client === null;
+        const client = await this.ensureClient();
+        if (wasDisconnected) {
+          this.onEvent?.({ type: 'reconnected' });
+        }
+        reconnectDelayMs = this.minPollMs;
+
+        if (!(await this.tryAcquireLeaderLock(client))) {
           await this.sleep(this.maxPollMs);
           continue;
         }
+        await this.ensureListening(client);
 
-        const tick = await this.tickOnce();
-        await this.maybeRunMaintenance();
+        const delivered = await this.tickOnce();
+        await this.maybeRunMaintenance(client);
 
-        if (tick !== null && tick.rows.length > 0) {
-          this.currentDelayMs = this.minPollMs;
-        } else {
-          this.currentDelayMs = Math.min(this.maxPollMs, Math.ceil(this.currentDelayMs * 1.5));
-        }
+        this.currentDelayMs =
+          delivered !== null && delivered > 0
+            ? this.minPollMs
+            : Math.min(this.maxPollMs, Math.ceil(this.currentDelayMs * 1.5));
       } catch (err) {
-        if (this.onError) {
-          this.onError(err);
+        if (this.isConnectionLoss(err)) {
+          this.handleConnectionLost(err);
+          if (!this.connectFactory) {
+            // A fixed client cannot be replaced: stop loudly rather than spin on a dead socket.
+            this.running = false;
+            this.onError?.(err);
+            return;
+          }
+          await this.sleep(reconnectDelayMs);
+          reconnectDelayMs = Math.min(reconnectDelayMs * 2, 5000);
+          continue;
         }
+        this.onError?.(err);
         this.currentDelayMs = this.maxPollMs;
       }
 

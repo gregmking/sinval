@@ -8,9 +8,13 @@ export {
 
 export {
   DEFAULT_AHEAD_PARTITIONS,
+  DEFAULT_LOCK_TIMEOUT_MS,
+  DEFAULT_STATEMENT_TIMEOUT_MS,
   DEFAULT_TXID_SPAN,
   assertValidIdent,
+  contiguousRunway,
   ensurePartitionHeadroom,
+  isPgTimeoutError,
   ensureSinvalSchema,
   listOutboxPartitions,
   pruneExpiredPartitions,
@@ -31,12 +35,25 @@ export {
 } from './emit.js';
 
 export {
+  DEFAULT_PAGE_SIZE,
   getCurrentSnapshot,
+  iterateDiff,
+  readDiffPage,
+  readMinRetainedTxid,
   readSnapshotDiff,
   readXminReplay,
   replayFromCursor,
+  streamReplayFromCursor,
   type CursorReplayResult,
+  type DiffPosition,
+  type PageOptions,
   type ReplayFilter,
+  type ReplayStep,
 } from './snapshot-queries.js';
 
-export { SinvalPgRelay, type SinvalPgRelayOptions, type SinvalTick } from './relay.js';
+export {
+  SinvalPgRelay,
+  type SinvalPgRelayOptions,
+  type SinvalRelayEvent,
+  type SinvalTick,
+} from './relay.js';
