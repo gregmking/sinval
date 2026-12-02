@@ -41,6 +41,9 @@ export default defineConfig({
         test: {
           name: 'integration',
           include: ['packages/*/src/**/*.integration.test.ts'],
+          // With SINVAL_TEST_DATABASE_URL (CI) every file shares one server, and each file's pool
+          // plus relay sessions would together exceed the default max_connections of 100.
+          poolOptions: { forks: { singleFork: true } },
           testTimeout: 120_000,
           hookTimeout: 120_000,
         },
