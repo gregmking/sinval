@@ -129,7 +129,23 @@ export function createSinvalHandler(
     let head = 0;
     let queuedBytes = 0;
     let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+    // `ending`: the hub is done with the connection. Accept no more writes, but deliver what is
+    // already queued (a revocation's final `revoked` frame, for one), then end the stream, as
+    // Node's `res.end()` does for the Fastify adapter. `streamClosed`: the stream is finished.
+    let ending = false;
     let streamClosed = false;
+
+    const finish = (): void => {
+      if (streamClosed || streamController === null) {
+        return;
+      }
+      streamClosed = true;
+      try {
+        streamController.close();
+      } catch {
+        // Already closed or cancelled by the runtime.
+      }
+    };
 
     const drain = (): void => {
       if (streamController === null || streamClosed) {
@@ -147,28 +163,29 @@ export function createSinvalHandler(
         queue.splice(0, head);
         head = 0;
       }
+      if (ending && head === queue.length) {
+        finish();
+      }
     };
 
-    const closeStream = (): void => {
-      if (streamClosed) {
-        return;
-      }
-      streamClosed = true;
+    /** The hub closed the connection: flush what is queued, then end the stream. */
+    const endStream = (): void => {
+      ending = true;
+      drain();
+    };
+
+    /** The client went away: nothing more can be delivered, so drop the queue. */
+    const abandonStream = (): void => {
+      ending = true;
       queue.length = 0;
       head = 0;
       queuedBytes = 0;
-      if (streamController !== null) {
-        try {
-          streamController.close();
-        } catch {
-          // Already closed or cancelled by the runtime.
-        }
-      }
+      finish();
     };
 
     const sink: SinvalSink = {
       write(chunk: string) {
-        if (streamClosed) {
+        if (ending || streamClosed) {
           return;
         }
         const bytes = encoder.encode(chunk);
@@ -179,7 +196,7 @@ export function createSinvalHandler(
       get bufferedBytes() {
         return queuedBytes;
       },
-      close: closeStream,
+      close: endStream,
     };
 
     let connection: SinvalConnection;
@@ -201,16 +218,17 @@ export function createSinvalHandler(
     }
 
     const onAbort = (): void => {
+      abandonStream();
       connection.close();
     };
     if (request.signal.aborted) {
-      connection.close();
+      onAbort();
     } else {
       request.signal.addEventListener('abort', onAbort, { once: true });
     }
     void connection.closed.then(() => {
       request.signal.removeEventListener('abort', onAbort);
-      closeStream();
+      endStream();
     });
 
     const stream = new ReadableStream<Uint8Array>(
@@ -219,12 +237,14 @@ export function createSinvalHandler(
           streamController = controller;
           sink.write(`retry: ${retryMs}\n\n`);
           connection.start();
+          // If the connection closed before the stream existed, end it now.
+          drain();
         },
         pull() {
           drain();
         },
         cancel() {
-          streamClosed = true;
+          abandonStream();
           connection.close();
         },
       },

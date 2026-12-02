@@ -34,7 +34,7 @@ Each invariant in `packages/verify` comes with at least one of:
 | :--------------------------- | :------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------ |
 | I-1 no lost events           | `mvcc-invariants.integration.test.ts`, TLA+ model       | Naive `BIGSERIAL` poller and naive resume cursor lose events on the same workload; TLC finds a counterexample for the naive frame rule (CI step). |
 | I-2 maintenance never blocks | `mvcc-invariants.integration.test.ts`                   | Holds an emitting transaction open across partition creation and detach.                                                                          |
-| I-3 tenant isolation         | `hub.integration.test.ts`, RLS tests                    | Two tenants on the same scope key with concurrent writers; RLS checked against a non-owner role.                                                  |
+| I-3 tenant isolation         | `hub.integration.test.ts` (both adapters), RLS tests    | Two tenants on the same scope key with concurrent writers; RLS checked against a non-owner role.                                                  |
 | I-4 revocation first         | `hub.integration.test.ts`, `fanout.integration.test.ts` | Disabling live revocation fails both I-4 tests (ADR-004).                                                                                         |
 | I-5 exact resume             | `hub.integration.test.ts`, `fanout.integration.test.ts` | Retention loss must yield exactly one `resync_required`.                                                                                          |
 | I-6 client cache             | `client.integration.test.ts`, `client-burst.test.ts`    | Negative control: the writer's raw snapshot lets a stale read overwrite a mutation (ADR-005); burst bounds checked against the uncoalesced count. |
@@ -43,6 +43,11 @@ Each invariant in `packages/verify` comes with at least one of:
 Randomized tests are seeded and replayable (`SINVAL_TEST_SEEDS`, fast-check seeds in failure
 output). Property tests keep the rare cases random search found only after being weighted as
 fixed `examples`, so they run on every build.
+
+The I-3, I-4 and I-5 gate runs once per HTTP adapter (`@sinval/fastify`, and
+`createSinvalHandler` served by `@hono/node-server`). A guarantee is only as good as the path a
+deployment uses: running the gate through the web handler found that it discarded a revocation's
+final frame on close (ADR-004 §7).
 
 ### 2. Real dependencies, and stand-ins only where they are named
 
@@ -71,8 +76,14 @@ publishes the JSON. `benchmarks/v1-results.md` reports those runs.
   window.
 - **Retention** compares dropping partitions with `DELETE` on an unpartitioned copy of the same
   rows: bytes before and after, dead tuples (statistics flushed before reading), and time.
+- **Repeats.** Every configuration runs `SINVAL_BENCH_REPEATS` times (default 5), each on a fresh
+  schema, and the configurations being compared alternate their order from run to run (A then B,
+  then B then A), so drift over the job does not favor one of them. The report gives the median
+  across runs and the min–max range; the JSON keeps every run. A difference is reported as one
+  only when the ranges do not overlap; otherwise the report says the runs could not tell them
+  apart.
 
-What the numbers do not mean: they are one machine and one run, on shared CI hardware for the
+What the numbers do not mean: they are one machine per job, on shared CI hardware for the
 published ones. They show the shape (poll vs notify, one process vs Redis fan-out, partitions vs
 `DELETE`) and catch regressions in that shape; they are not a capacity planning figure for any
 other deployment.

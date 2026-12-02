@@ -17,7 +17,7 @@ The hub sits on the trust boundary. Its inputs are:
   can present any syntactically valid cursor, including one it never received.
 
 The properties the hub must hold, and the Milestone 2 gate that checks them against real PostgreSQL
-and Fastify (`packages/verify/src/hub.integration.test.ts`):
+over HTTP, once through each adapter (`packages/verify/src/hub.integration.test.ts`):
 
 - **I-3, isolation:** a connection never receives a hint from another tenant or from a scope it is
   not authorized for, live or in replay, even when two tenants use the same scope key.
@@ -116,15 +116,36 @@ periodic heartbeat (`heartbeatMs`, default 15 s) carries its new `id`. The clien
 
 Either way the client reconnects with its `Last-Event-ID` and catches up through replay. The gate
 evicts a connection whose client has read only a prefix of the stream and checks that resuming
-from the last `id` in that prefix loses nothing.
+from the last `id` in that prefix loses nothing. Through the web handler it also stops reading a
+real response body, so the eviction rests on the handler's own count of unread bytes rather than
+on a test sink.
 
-### 7. Fastify adapter
+### 7. HTTP adapters
 
 `@sinval/fastify` maps errors to 401 (no principal), 400 (bad scopes or cursor) and 403 (denied),
 then hijacks the reply. It keeps headers set by earlier hooks (CORS), adds the SSE headers
 (including `x-accel-buffering: no`), sends `retry:`, and closes the hub connection when the socket
 closes. `Last-Event-ID` is read from the header, or from a `lastEventId` query parameter because
 `EventSource` cannot set headers on its first request.
+
+`createSinvalHandler` (`@sinval/server`) does the same for Web `Request`/`Response` runtimes
+(Hono, Next.js route handlers, Bun, Deno, Node through an adapter), plus 405 for non-GET. Its body
+is a pull-driven `ReadableStream` with a high-water mark of one chunk, so unread bytes accumulate
+in the handler's own queue, where `bufferedBytes` reports them exactly and eviction (§6) works as
+it does with Node's `writableLength`.
+
+**Closing.** Both adapters distinguish who ended the connection:
+
+- **The hub** (revocation, eviction, shutdown): stop accepting writes, deliver what is already
+  queued, then end the stream. A revocation's final `sinval.revoked` frame is the point of the
+  close, so dropping the queue would turn an explicit revocation into a bare disconnect, which the
+  client would only understand after reconnecting and getting a 403. Fastify gets this from
+  `res.end()`.
+- **The client** (abort, cancel): nothing more can be delivered, so the queue is dropped.
+
+The web handler originally dropped the queue in both cases. Running the gate through it found
+this: the I-4 authorization-race test received the 200 and the close, but not the `revoked` frame.
+A unit test pins it: a lagging reader receives every queued hint and then `revoked`.
 
 ### 8. `X-Sinval-Epoch` is deferred to Milestone 3
 

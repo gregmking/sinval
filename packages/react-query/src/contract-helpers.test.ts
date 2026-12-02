@@ -30,10 +30,12 @@ describe('createContractHelpers', () => {
     scopes: {
       workspace: objectSchema<{ workspaceId: string }>(['workspaceId']),
       item: objectSchema<{ workspaceId: string; itemId: string }>(['workspaceId', 'itemId']),
+      run: objectSchema<{ runId: string }>(['runId']),
     },
     events: {
       'item.changed': { scope: 'workspace', hasEntityId: true },
       'run.committed': { scope: 'workspace', hasEntityId: true },
+      'run.step': { scope: 'run', hasEntityId: true },
     },
   });
 
@@ -110,7 +112,72 @@ describe('createContractHelpers', () => {
       sinval.scope('project', { projectId: 'p1' });
       // @ts-expect-error wrong param name for workspace scope
       sinval.scope('workspace', { wsId: 'w1' });
+      // @ts-expect-error a scope name paired with another scope's params
+      sinval.meta({ scope: ['workspace', { runId: 'r1' }] });
     };
     expect(typeof typeCheckOnly).toBe('function');
+  });
+
+  // A hint reaches a query only through one of its scope keys, and each event is emitted in one
+  // scope. An event from a scope the query doesn't subscribe to would silently never fire.
+  it('rejects events that belong to a scope the query does not subscribe to', () => {
+    expect(() =>
+      sinval.meta({
+        scope: ['workspace', { workspaceId: 'w1' }],
+        // @ts-expect-error run.step is emitted in the run scope, not workspace
+        events: ['run.step'],
+      }),
+    ).toThrow(/emitted in scope "run", which this query does not subscribe to \(workspace\)/);
+
+    expect(() =>
+      sinval.cutover({
+        queryKey: ['run', 'r-1'],
+        scope: ['workspace', { workspaceId: 'w1' }],
+        // @ts-expect-error run.step is emitted in the run scope, not workspace
+        events: ['run.step'],
+        entityId: 'r-1',
+        streamDone: false,
+      }),
+    ).toThrow(/emitted in scope "run"/);
+
+    // Allowed: every event belongs to one of the subscribed scopes.
+    expect(
+      sinval.meta({
+        scopes: [
+          ['workspace', { workspaceId: 'w1' }],
+          ['run', { runId: 'r-1' }],
+        ],
+        events: ['item.changed', 'run.step'],
+      }).sinval.events,
+    ).toEqual(['item.changed', 'run.step']);
+
+    // A cutover without a scope listens on every scope, so any contract event is allowed.
+    expect(
+      sinval.cutover({
+        queryKey: ['run', 'r-1'],
+        events: ['run.step'],
+        entityId: 'r-1',
+        streamDone: false,
+      }).events,
+    ).toEqual(['run.step']);
+  });
+
+  it('accepts only the contract’s own events, not inherited object keys', () => {
+    expect(() =>
+      sinval.meta({
+        scope: ['workspace', { workspaceId: 'w1' }],
+        // @ts-expect-error not a contract event
+        events: ['toString'],
+      }),
+    ).toThrow(/Unknown contract event "toString"/);
+    expect(() =>
+      sinval.cutover({
+        queryKey: ['run', 'r-1'],
+        // @ts-expect-error not a contract event
+        events: ['constructor'],
+        entityId: 'r-1',
+        streamDone: false,
+      }),
+    ).toThrow(/Unknown contract event "constructor"/);
   });
 });

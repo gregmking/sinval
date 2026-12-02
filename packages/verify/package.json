@@ -16,28 +16,30 @@
     "build": "tsc -b"
   },
   "dependencies": {
+    "@sinval/broker-redis": "workspace:*",
+    "@sinval/client": "workspace:*",
     "@sinval/core": "workspace:*",
     "@sinval/pg": "workspace:*",
-    "pg": "^8.15.6",
     "@sinval/server": "workspace:*",
-    "@sinval/client": "workspace:*",
-    "@sinval/broker-redis": "workspace:*"
+    "pg": "^8.15.6"
   },
   "devDependencies": {
     "@embedded-postgres/windows-x64": "17.12.0-beta.19",
+    "@hono/node-server": "2.1.9",
+    "@sinval/fastify": "workspace:*",
+    "@sinval/react-query": "workspace:*",
+    "@tanstack/react-query": "5.108.0",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
     "drizzle-orm": "^0.45.4",
     "embedded-postgres": "17.12.0-beta.19",
     "fast-check": "^3.23.2",
-    "zod": "^3.24.2",
-    "@sinval/fastify": "workspace:*",
     "fastify": "^5.12.8",
-    "@sinval/react-query": "workspace:*",
-    "@tanstack/react-query": "5.108.0",
+    "hono": "4.13.19",
+    "ioredis": "6.0.0",
+    "jsdom": "31.0.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "@types/react": "19.3.0",
-    "@types/react-dom": "19.3.0",
-    "jsdom": "31.0.1",
-    "ioredis": "6.0.0"
+    "zod": "^3.24.2"
   }
 }
