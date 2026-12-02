@@ -250,7 +250,9 @@ ClientDisconnect(useV1x) ==
   /\ (~useV1x \/ AllowFallback)
   /\ clientConnected' = FALSE
   /\ clientCursorMode' = IF useV1x THEN "v1x" ELSE "v1"
-  /\ usedFallbackOrFailover' = usedFallbackOrFailover \/ useV1x
+  \* Parenthesized: = binds tighter than \/, so without them the action is enabled (when
+  \* useV1x) without ever assigning usedFallbackOrFailover'.
+  /\ usedFallbackOrFailover' = (usedFallbackOrFailover \/ useV1x)
   /\ UNCHANGED <<
        nextTxid, txState, outbox, minRetainedTxid, leaderSnap, persistedSnap,
        brokerLog, podSnap, clientSnap, clientDelivered, clientDupCount, clientRefetched

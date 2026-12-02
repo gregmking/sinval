@@ -349,9 +349,14 @@ export async function pruneExpiredPartitions(
     `SELECT pg_current_snapshot()::text AS snap,
             m.min_retained_txid::text AS min_retained_txid,
             m.leader_snapshot::text AS leader_snapshot,
-            (SELECT max(c.next_txid)::text
+            -- Newest old-enough sample. Not max(next_txid): xid8 has no max() aggregate before
+            -- PostgreSQL 16. next_txid grows with observed_at, and a slightly older sample only
+            -- retains more.
+            (SELECT c.next_txid::text
                FROM "${schema}"."sinval_txid_clock" c
               WHERE c.observed_at <= clock_timestamp() - make_interval(secs => $1::double precision)
+              ORDER BY c.observed_at DESC
+              LIMIT 1
             ) AS clock_cutoff
      FROM "${schema}"."sinval_meta" m
      WHERE m.id = 1`,

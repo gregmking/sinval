@@ -232,9 +232,13 @@ describe('Real PostgreSQL MVCC, retention, and RLS invariants', () => {
 
         const relayClient = await db.createSessionClient();
         const steady = new ReferenceSubscriber(await getCurrentSnapshot(db.pool));
+        // Chaos has its own PRNG so its sequence does not depend on writer timing, and always drops
+        // on the third live frame so every run exercises at least one mid-stream reconnect.
+        const chaosRand = seededRandom(seed * 104729 + (wakeup === 'poll' ? 3 : 4));
+        let liveFrames = 0;
         const flaky = new ReferenceSubscriber(
           await getCurrentSnapshot(db.pool),
-          () => rand() < 0.15,
+          () => ++liveFrames === 3 || chaosRand() < 0.15,
         );
         const relay = new SinvalPgRelay({
           sessionClient: relayClient,
