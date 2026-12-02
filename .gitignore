@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+.vitest/
+.env
+.env.*
+tmp/
+.sinval-pg/
+.DS_Store
+Thumbs.db
+!.env.example
