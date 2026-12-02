@@ -6,6 +6,7 @@ import {
   type SinvalOutboxRow,
 } from '@sinval/core';
 import { type Client } from 'pg';
+import { type QueryExecutor } from './executor.js';
 import { DEFAULT_NOTIFY_CHANNEL, type SinvalWakeupMode } from './emit.js';
 import {
   DEFAULT_AHEAD_PARTITIONS,
@@ -66,6 +67,70 @@ export type SinvalTick =
       readonly minRetainedTxid: bigint;
     };
 
+export interface StreamTickOptions {
+  readonly schema?: string;
+  readonly pageSize?: number;
+}
+
+/**
+ * Read one tick `(prev, cur]` from the outbox as the relay delivers it: control pages, then hint
+ * pages ending with exactly one `final` page, or a single `resync_required` step if retention no
+ * longer covers `prev`. The relay uses it for every tick; a broker subscriber uses it to fill a
+ * gap in what it received (ADR-006).
+ */
+export async function* streamTick(
+  executor: QueryExecutor,
+  prev: PgSnapshot,
+  cur: PgSnapshot,
+  options: StreamTickOptions = {},
+): AsyncGenerator<SinvalTick, void, undefined> {
+  const schema = assertValidIdent(options.schema ?? 'public', 'schema name');
+  const pageSize = options.pageSize ?? DEFAULT_PAGE_SIZE;
+  let minRetained = await readMinRetainedTxid(executor, schema);
+  if (prev.xmin >= minRetained) {
+    const from = { kind: 'v1', snapshot: prev } as const;
+    // Control rows (revocations) first: see SinvalTick.
+    for await (const rows of iterateDiff(executor, from, cur, {
+      schema,
+      pageSize,
+      rowKind: 'control',
+    })) {
+      yield { kind: 'control', prevSnapshot: prev, curSnapshot: cur, rows };
+    }
+
+    let pending: SinvalOutboxRow[] | null = null;
+    for await (const rows of iterateDiff(executor, from, cur, {
+      schema,
+      pageSize,
+      rowKind: 'hints',
+    })) {
+      // Hold one page back so the last one can be flagged `final`.
+      if (pending !== null) {
+        yield { kind: 'page', prevSnapshot: prev, curSnapshot: cur, rows: pending, final: false };
+      }
+      pending = rows;
+    }
+    // Re-check: cleanup may have advanced the horizon past `prev` while we were reading.
+    minRetained = await readMinRetainedTxid(executor, schema);
+    if (prev.xmin >= minRetained) {
+      yield {
+        kind: 'page',
+        prevSnapshot: prev,
+        curSnapshot: cur,
+        rows: pending ?? [],
+        final: true,
+      };
+      return;
+    }
+  }
+  yield {
+    kind: 'resync_required',
+    prevSnapshot: prev,
+    curSnapshot: cur,
+    minRetainedTxid: minRetained,
+  };
+}
+
 /** Structured operational events for logging and metrics. */
 export type SinvalRelayEvent =
   | { readonly type: 'leader_acquired'; readonly snapshot: PgSnapshot }
@@ -100,11 +165,18 @@ export interface SinvalPgRelayOptions {
   /** 64-bit advisory lock key. Defaults to 0x73696e76616c (ASCII "sinval"). */
   readonly advisoryLockKey?: bigint;
   /**
-   * Persist `leader_snapshot` in `sinval_meta` after each completed tick. Defaults to true.
+   * Persist `leader_snapshot` in `sinval_meta` after completed ticks. Defaults to true.
    * Partition cleanup never drops rows above the persisted leader snapshot, so turning this off
    * removes that protection.
    */
   readonly persistLeaderSnapshot?: boolean;
+  /**
+   * Ticks that delivered nothing persist `leader_snapshot` at most this often, in ms. Default
+   * 10_000. Persisting is itself a write that moves the snapshot, so persisting after every
+   * empty tick kept an idle relay ticking forever. A staler snapshot only means a new leader
+   * re-reads a range with no rows, and cleanup keeps a little more.
+   */
+  readonly idlePersistMs?: number;
   /**
    * Partition maintenance cadence (create runway, drop expired partitions) in ms. Defaults to
    * 60_000. `null` disables it, in which case you must run `ensurePartitionHeadroom` and
@@ -160,6 +232,7 @@ export class SinvalPgRelay {
   private readonly useAdvisoryLock: boolean;
   private readonly advisoryLockKey: bigint;
   private readonly persistLeaderSnapshot: boolean;
+  private readonly idlePersistMs: number;
   private readonly maintenanceIntervalMs: number | null;
   private readonly txidSpan: bigint;
   private readonly aheadPartitions: number;
@@ -179,6 +252,7 @@ export class SinvalPgRelay {
   private wakeResolve: (() => void) | null = null;
   private loopPromise: Promise<void> | null = null;
   private lastMaintenanceAt = 0;
+  private lastPersistAt = 0;
   /** Upper edge of contiguous partition coverage from the last headroom check. */
   private runwayEdge: bigint | null = null;
 
@@ -218,6 +292,7 @@ export class SinvalPgRelay {
     this.useAdvisoryLock = options.useAdvisoryLock ?? true;
     this.advisoryLockKey = options.advisoryLockKey ?? DEFAULT_ADVISORY_LOCK_KEY;
     this.persistLeaderSnapshot = options.persistLeaderSnapshot ?? true;
+    this.idlePersistMs = options.idlePersistMs ?? 10_000;
     this.maintenanceIntervalMs =
       options.maintenanceIntervalMs === undefined
         ? DEFAULT_MAINTENANCE_INTERVAL_MS
@@ -293,62 +368,19 @@ export class SinvalPgRelay {
     }
 
     let delivered = 0;
-    let minRetained = await readMinRetainedTxid(client, this.schema);
-    if (prev.xmin >= minRetained) {
-      const from = { kind: 'v1', snapshot: prev } as const;
-      // Control rows (revocations) first: see SinvalTick.
-      for await (const rows of iterateDiff(client, from, cur, {
-        schema: this.schema,
-        pageSize: this.pageSize,
-        rowKind: 'control',
-      })) {
-        await this.onTick({ kind: 'control', prevSnapshot: prev, curSnapshot: cur, rows });
-        delivered += rows.length;
-      }
-
-      let pending: SinvalOutboxRow[] | null = null;
-      for await (const rows of iterateDiff(client, from, cur, {
-        schema: this.schema,
-        pageSize: this.pageSize,
-        rowKind: 'hints',
-      })) {
-        // Hold one page back so the last one can be flagged `final`.
-        if (pending !== null) {
-          await this.onTick({
-            kind: 'page',
-            prevSnapshot: prev,
-            curSnapshot: cur,
-            rows: pending,
-            final: false,
-          });
-          delivered += pending.length;
-        }
-        pending = rows;
-      }
-      // Re-check: cleanup may have advanced the horizon past `prev` while we were reading.
-      minRetained = await readMinRetainedTxid(client, this.schema);
-      if (prev.xmin >= minRetained) {
-        const rows = pending ?? [];
-        await this.onTick({
-          kind: 'page',
-          prevSnapshot: prev,
-          curSnapshot: cur,
-          rows,
-          final: true,
-        });
-        delivered += rows.length;
-        await this.advanceTo(cur);
-        return delivered;
+    let resync = false;
+    for await (const step of streamTick(client, prev, cur, {
+      schema: this.schema,
+      pageSize: this.pageSize,
+    })) {
+      await this.onTick(step);
+      if (step.kind === 'resync_required') {
+        resync = true;
+      } else {
+        delivered += step.rows.length;
       }
     }
-
-    await this.onTick({
-      kind: 'resync_required',
-      prevSnapshot: prev,
-      curSnapshot: cur,
-      minRetainedTxid: minRetained,
-    });
-    await this.advanceTo(cur);
+    await this.advanceTo(cur, delivered > 0 || resync);
     return delivered;
   }
 
@@ -452,10 +484,15 @@ export class SinvalPgRelay {
     return typeof code === 'string' && SESSION_LOST_CODES.has(code);
   }
 
-  private async advanceTo(cur: PgSnapshot): Promise<void> {
+  private async advanceTo(cur: PgSnapshot, delivered: boolean): Promise<void> {
     this.prevSnapshot = cur;
-    if (this.persistLeaderSnapshot) {
+    const now = Date.now();
+    if (
+      this.persistLeaderSnapshot &&
+      (delivered || now - this.lastPersistAt >= this.idlePersistMs)
+    ) {
       await this.persistSnapshot(cur);
+      this.lastPersistAt = now;
     }
   }
 

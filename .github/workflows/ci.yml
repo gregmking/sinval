@@ -30,7 +30,7 @@ jobs:
   integration-postgres:
     # Unit + integration together, so coverage thresholds measure the code paths that only a real
     # database exercises (relay, partition maintenance, replay).
-    name: Real PostgreSQL ${{ matrix.postgres }} suite + coverage
+    name: Real PostgreSQL ${{ matrix.postgres }} + ${{ matrix.broker-name }} suite + coverage
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -38,6 +38,13 @@ jobs:
       matrix:
         # 14 is the floor: DETACH PARTITION ... CONCURRENTLY / FINALIZE and pg_inherits.inhdetachpending.
         postgres: ['14', '15', '16', '17']
+        broker: ['valkey/valkey:8-alpine']
+        broker-name: ['Valkey 8']
+        include:
+          # The fan-out gate (I-7) against Redis as well as Valkey.
+          - postgres: '17'
+            broker: 'redis:7-alpine'
+            broker-name: 'Redis 7'
     services:
       postgres:
         image: postgres:${{ matrix.postgres }}-alpine
@@ -49,6 +56,15 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd "pg_isready -U sinval -d sinval"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+      redis:
+        image: ${{ matrix.broker }}
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping || valkey-cli ping"
           --health-interval 2s
           --health-timeout 3s
           --health-retries 15
@@ -64,6 +80,7 @@ jobs:
       - run: pnpm test:coverage
         env:
           SINVAL_TEST_DATABASE_URL: postgres://sinval:sinval_ci_password@127.0.0.1:5432/sinval
+          SINVAL_TEST_REDIS_URL: redis://127.0.0.1:6379
           # More seeds than the local default for the randomized I-1 runs.
           SINVAL_TEST_SEEDS: 1,2,3,5,7,11,13,42,99,123
 

@@ -151,5 +151,11 @@ _Update (Milestone 3):_ implemented as a snapshot-based epoch in
 - The hub is single-process: it is fed by the relay leader in the same process, and a relay that
   does not hold the advisory lock delivers nothing. Serving SSE from several processes (fan-out
   from one leader to many hubs) is Milestone 4.
+
+  _Update (Milestone 4):_ ADR-006 adds that fan-out. The leader publishes its ticks to a
+  Redis/Valkey stream and every pod's hub reads it. The hub also now checks that ticks arrive
+  contiguously and sends `resync_required` (reason `broker_gap`) instead of moving a cursor
+  over a gap.
+
 - `authorizeScopes` must read committed state from the same database as the outbox. A cache or a
   replica that lags can admit a connection after its revocation has already gone past.

@@ -1,0 +1,69 @@
+name: Benchmarks
+
+# Reproducible numbers for benchmarks/v1-results.md (methodology: ADR-008). Not required for
+# merging: shared CI runners are noisy, so results are a record of one run, not a gate.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'packages/verify/src/benchmarks.perf.ts'
+      - 'benchmarks/**'
+      - '.github/workflows/bench.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: Benchmarks (PostgreSQL 17 + Valkey 8)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: sinval
+          POSTGRES_PASSWORD: sinval_ci_password
+          POSTGRES_DB: sinval
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sinval -d sinval"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm bench
+        env:
+          SINVAL_TEST_DATABASE_URL: postgres://sinval:sinval_ci_password@127.0.0.1:5432/sinval
+          SINVAL_TEST_REDIS_URL: redis://127.0.0.1:6379
+          SINVAL_BENCH_LABEL: github-ubuntu-latest
+      - name: Publish results to the job summary
+        run: |
+          {
+            echo '```json'
+            cat benchmarks/results/github-ubuntu-latest.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: benchmarks/results/github-ubuntu-latest.json

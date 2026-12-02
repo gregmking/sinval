@@ -14,11 +14,12 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "vitest run",
+    "test": "vitest run --project unit --project integration",
     "test:unit": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
-    "test:coverage": "vitest run --coverage",
-    "test:watch": "vitest --project unit"
+    "test:coverage": "vitest run --coverage --project unit --project integration",
+    "test:watch": "vitest --project unit",
+    "bench": "vitest run --project bench"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

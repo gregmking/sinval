@@ -22,7 +22,12 @@ export default defineConfig({
       include: ['packages/*/src/**/*.ts'],
       // Thresholds apply to the combined unit + integration run (`pnpm test:coverage`); the
       // relay and partition maintenance are only reachable against a real database.
-      exclude: ['packages/*/src/**/*.test.ts', 'packages/verify/src/test-db.ts'],
+      exclude: [
+        'packages/*/src/**/*.test.ts',
+        'packages/*/src/**/*.perf.ts',
+        'packages/verify/src/test-db.ts',
+        'packages/verify/src/test-redis.ts',
+      ],
       reporter: ['text-summary', 'html'],
       thresholds: { statements: 80, branches: 75, functions: 85, lines: 80 },
     },
@@ -45,6 +50,17 @@ export default defineConfig({
           // plus relay sessions would together exceed the default max_connections of 100.
           poolOptions: { forks: { singleFork: true } },
           testTimeout: 120_000,
+          hookTimeout: 120_000,
+        },
+      },
+      {
+        // `pnpm bench` only: the test scripts select the unit and integration projects.
+        extends: true,
+        test: {
+          name: 'bench',
+          include: ['packages/*/src/**/*.perf.ts'],
+          poolOptions: { forks: { singleFork: true } },
+          testTimeout: 600_000,
           hookTimeout: 120_000,
         },
       },

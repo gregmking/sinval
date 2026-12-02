@@ -12,6 +12,8 @@ export interface SseClientOptions {
  */
 export class SseTestClient {
   readonly frames: SinvalSseFrame[] = [];
+  /** `performance.now()` when each frame in `frames` was parsed (for latency benchmarks). */
+  readonly receivedAt: number[] = [];
   lastEventId: string | null;
   status = 0;
   /** Resolves when the stream ends (server close, abort, or error). */
@@ -101,6 +103,7 @@ export class SseTestClient {
             continue;
           }
           this.frames.push(frame);
+          this.receivedAt.push(performance.now());
           if (frame.id !== undefined) {
             this.lastEventId = frame.id;
           }

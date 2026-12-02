@@ -54,6 +54,8 @@ export {
 
 export {
   SinvalPgRelay,
+  streamTick,
+  type StreamTickOptions,
   type SinvalPgRelayOptions,
   type SinvalRelayEvent,
   type SinvalTick,
