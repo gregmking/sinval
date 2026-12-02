@@ -9,7 +9,7 @@ import {
   isVisibleInSnapshot,
   type PgSnapshot,
   type SinvalOutboxRow,
-} from '@sinval/core';
+} from '@sinvaljs/core';
 import {
   SinvalPgRelay,
   assertNonBypassRlsRole,
@@ -26,7 +26,7 @@ import {
   type QueryExecutor,
   type SinvalRelayEvent,
   type SinvalTick,
-} from '@sinval/pg';
+} from '@sinvaljs/pg';
 import { Pool } from 'pg';
 import { ReferenceSubscriber, seededRandom } from './reference-subscriber.js';
 import { startTestPostgres, type TestPostgresHarness } from './test-db.js';

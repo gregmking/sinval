@@ -5,8 +5,8 @@ import {
   parsePgSnapshot,
   type PgSnapshot,
   type SinvalOutboxRow,
-} from '@sinval/core';
-import type { SinvalTick } from '@sinval/pg';
+} from '@sinvaljs/core';
+import type { SinvalTick } from '@sinvaljs/pg';
 
 /** Version of the stream entry format. A subscriber treats any other version as malformed. */
 export const SINVAL_STREAM_FORMAT = '1';

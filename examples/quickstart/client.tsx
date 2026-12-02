@@ -1,5 +1,5 @@
-import { SinvalEventSource } from '@sinval/client';
-import { SinvalProvider, SinvalQueryBridge, createContractHelpers } from '@sinval/react-query';
+import { SinvalEventSource } from '@sinvaljs/client';
+import { SinvalProvider, SinvalQueryBridge, createContractHelpers } from '@sinvaljs/react-query';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { contract } from './contract.js';

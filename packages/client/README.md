@@ -1,15 +1,15 @@
-# @sinval/client
+# @sinvaljs/client
 
 The browser (and Node.js) client for [sinval](https://github.com/gregmking/sinval). Framework
 independent; for TanStack Query, use
-[`@sinval/react-query`](https://www.npmjs.com/package/@sinval/react-query) on top of it.
+[`@sinvaljs/react-query`](https://www.npmjs.com/package/@sinvaljs/react-query) on top of it.
 
 ```bash
-npm install @sinval/client
+npm install @sinvaljs/client
 ```
 
 ```ts
-import { SinvalEventSource } from '@sinval/client';
+import { SinvalEventSource } from '@sinvaljs/client';
 
 const source = new SinvalEventSource({
   url: '/sinval/events',

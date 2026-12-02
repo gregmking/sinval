@@ -15,13 +15,13 @@ data, so reads still go through your API and its authorization.
 Server:
 
 ```bash
-npm install @sinval/core @sinval/pg @sinval/server @sinval/fastify pg fastify zod
+npm install @sinvaljs/core @sinvaljs/pg @sinvaljs/server @sinvaljs/fastify pg fastify zod
 ```
 
 Browser:
 
 ```bash
-npm install @sinval/core @sinval/client @sinval/react-query @tanstack/react-query react
+npm install @sinvaljs/core @sinvaljs/client @sinvaljs/react-query @tanstack/react-query react
 ```
 
 The packages are ESM only. The server packages need Node.js 22 or later.
@@ -34,7 +34,7 @@ events are the hints the server emits. Scope parameters are validated by any syn
 
 ```ts
 // contract.ts
-import { defineSinvalContract } from '@sinval/core';
+import { defineSinvalContract } from '@sinvaljs/core';
 import { z } from 'zod';
 
 export const contract = defineSinvalContract({
@@ -99,7 +99,7 @@ transaction that removes the membership.
 **The relay** reads committed hints from the outbox and passes them to the hub. Give it a
 dedicated session-mode connection (not one behind a transaction-pooling PgBouncer). With several
 server instances, all of them can run a relay: an advisory lock elects one leader, and
-[`@sinval/broker-redis`](../packages/broker-redis) fans its ticks out to the others.
+[`@sinvaljs/broker-redis`](../packages/broker-redis) fans its ticks out to the others.
 
 ```ts
 const relay = new SinvalPgRelay({
@@ -115,14 +115,14 @@ const relay = new SinvalPgRelay({
 await relay.start();
 ```
 
-**The SSE route** comes from `@sinval/fastify`. `getPrincipal` is your existing authentication;
+**The SSE route** comes from `@sinvaljs/fastify`. `getPrincipal` is your existing authentication;
 return `null` for a 401.
 
 ```ts
 await app.register(sinvalFastify, { hub, getPrincipal: authenticate });
 ```
 
-On Hono, Next.js route handlers, Bun or Deno, use `createSinvalHandler` from `@sinval/server`
+On Hono, Next.js route handlers, Bun or Deno, use `createSinvalHandler` from `@sinvaljs/server`
 instead; it takes the same options and returns a `(request: Request) => Promise<Response>`.
 
 **Writes** emit a hint inside the same transaction. If the transaction rolls back, there is no
@@ -225,10 +225,10 @@ instead of a stream.
 
 - Row-level security: `withTenantTransaction` sets `app.tenant_id` for the transaction, and
   `assertNonBypassRlsRole` checks at startup that your application role cannot bypass
-  `FORCE ROW LEVEL SECURITY`. See [`@sinval/pg`](../packages/pg).
-- Several server instances: [`@sinval/broker-redis`](../packages/broker-redis).
+  `FORCE ROW LEVEL SECURITY`. See [`@sinvaljs/pg`](../packages/pg).
+- Several server instances: [`@sinvaljs/broker-redis`](../packages/broker-redis).
 - Handing a streamed AI response over to the committed rows without a flicker:
-  `useSinvalCutover` in [`@sinval/react-query`](../packages/react-query) and
+  `useSinvalCutover` in [`@sinvaljs/react-query`](../packages/react-query) and
   [ADR-007](adr/007-stream-to-db-cutover.md).
 - Why it is built this way, and what is tested: the [design records](adr) and
   [spec/README.md](../spec/README.md).

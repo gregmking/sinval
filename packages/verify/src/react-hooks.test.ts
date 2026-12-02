@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import type { SinvalSourceListeners, SinvalSourceStatus } from '@sinval/client';
+import type { SinvalSourceListeners, SinvalSourceStatus } from '@sinvaljs/client';
 import {
   SinvalProvider,
   SinvalQueryBridge,
   useSinvalCutover,
   useSinvalStatus,
-} from '@sinval/react-query';
+} from '@sinvaljs/react-query';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';

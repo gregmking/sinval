@@ -1,16 +1,16 @@
-# @sinval/server
+# @sinvaljs/server
 
 The SSE hub of [sinval](https://github.com/gregmking/sinval), independent of any web framework,
 plus a handler for the Web `Request` / `Response` API.
 
 ```bash
-npm install @sinval/server @sinval/pg
+npm install @sinvaljs/server @sinvaljs/pg
 ```
 
 Requires Node.js 22 or later (or Bun, Deno, or another runtime with Web streams).
 
 ```ts
-import { SinvalHub, createSinvalHandler } from '@sinval/server';
+import { SinvalHub, createSinvalHandler } from '@sinvaljs/server';
 
 const hub = new SinvalHub({
   executor: pool, // reads the outbox to replay what a reconnecting client missed
@@ -28,7 +28,7 @@ const handler = createSinvalHandler({
 });
 ```
 
-For Fastify, use [`@sinval/fastify`](https://www.npmjs.com/package/@sinval/fastify).
+For Fastify, use [`@sinvaljs/fastify`](https://www.npmjs.com/package/@sinvaljs/fastify).
 
 What the hub does
 ([ADR-004](https://github.com/gregmking/sinval/blob/main/docs/adr/004-sse-hub-isolation-revocation-and-backpressure.md)):

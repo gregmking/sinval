@@ -1,5 +1,5 @@
 {
-  "name": "@sinval/pg",
+  "name": "@sinvaljs/pg",
   "version": "0.1.0",
   "description": "PostgreSQL side of sinval: transactional invalidation emits, the epoch table, the relay and partition maintenance.",
   "keywords": [
@@ -49,7 +49,7 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@sinval/core": "workspace:*"
+    "@sinvaljs/core": "workspace:*"
   },
   "peerDependencies": {
     "pg": "^8.0.0",

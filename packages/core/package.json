@@ -1,5 +1,5 @@
 {
-  "name": "@sinval/core",
+  "name": "@sinvaljs/core",
   "version": "0.1.0",
   "description": "Wire protocol, epochs, contracts and snapshot types for sinval (no runtime dependencies).",
   "keywords": [

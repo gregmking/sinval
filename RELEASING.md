@@ -1,8 +1,8 @@
 # Releasing
 
-The seven `@sinval/*` packages are versioned together (a Changesets `fixed` group) and published
+The seven `@sinvaljs/*` packages are versioned together (a Changesets `fixed` group) and published
 from GitHub Actions ([`release.yml`](.github/workflows/release.yml)) with npm provenance.
-`@sinval/verify` is private and never published.
+`@sinvaljs/verify` is private and never published.
 
 ## Every release
 
@@ -23,13 +23,13 @@ typechecks [the quick start](examples/quickstart) against them.
 
 Publishing stays off until the repository variable `NPM_PUBLISH` is `true`.
 
-1. Create the `sinval` organization on npmjs.com (free, public packages).
+1. Create the `sinvaljs` organization on npmjs.com (free, public packages).
 2. In the repository settings:
    - **Actions → General**: allow GitHub Actions to create pull requests.
    - **Environments**: create `npm`, and optionally add yourself as a required reviewer.
 3. First publish. npm can only attach a trusted publisher to a package that already exists, so
    0.1.0 goes out with a token:
-   - Create a granular access token on npmjs.com with read and write access to the `@sinval`
+   - Create a granular access token on npmjs.com with read and write access to the `@sinvaljs`
      scope, a short expiry, and "bypass 2FA" enabled (automation cannot answer a 2FA prompt).
    - Add it as the `NPM_TOKEN` secret of the `npm` environment, and set `NPM_PUBLISH` to `true`.
    - Run the Release workflow on `main` (Actions → Release → Run workflow). With no pending

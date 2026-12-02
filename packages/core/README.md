@@ -1,18 +1,18 @@
-# @sinval/core
+# @sinvaljs/core
 
 The shared pieces of [sinval](https://github.com/gregmking/sinval): the typed contract, scope keys,
 the SSE wire format, resume cursors and epochs. No runtime dependencies; runs in Node.js and
 browsers.
 
 ```bash
-npm install @sinval/core
+npm install @sinvaljs/core
 ```
 
 Most applications use one export directly, `defineSinvalContract`, in a module that both the
 server and the browser import:
 
 ```ts
-import { defineSinvalContract } from '@sinval/core';
+import { defineSinvalContract } from '@sinvaljs/core';
 import { z } from 'zod';
 
 export const contract = defineSinvalContract({
@@ -32,7 +32,7 @@ library (Zod, Valibot, ArkType, ...). Hints carry a scope, an event type and at 
 entity ID: never row data ([ADR-001](https://github.com/gregmking/sinval/blob/main/docs/adr/001-contentless-invalidation-first.md)).
 
 The rest (`encodeCursor` / `decodeCursor`, `formatSseFrame` / `parseSseFrame`, `encodeEpoch` /
-`compareSnapshots`, ...) is used by the other `@sinval/*` packages and by custom transports.
+`compareSnapshots`, ...) is used by the other `@sinvaljs/*` packages and by custom transports.
 
 Start with the [quick start](https://github.com/gregmking/sinval/blob/main/docs/quickstart.md).
 

@@ -40,8 +40,8 @@ export default defineConfig(
         { prefer: 'type-imports', fixStyle: 'inline-type-imports' },
       ],
       // With `verbatimModuleSyntax`, `import { type A } from 'x'` still emits `import {} from 'x'`,
-      // a runtime import of a module used only for types (it made `@sinval/pg` load `pg`, and
-      // `@sinval/fastify` load `fastify`). Type-only imports must be `import type`.
+      // a runtime import of a module used only for types (it made `@sinvaljs/pg` load `pg`, and
+      // `@sinvaljs/fastify` load `fastify`). Type-only imports must be `import type`.
       '@typescript-eslint/no-import-type-side-effects': 'error',
       '@typescript-eslint/no-unused-vars': [
         'error',

@@ -6,7 +6,7 @@
   "changelog": "@changesets/cli/changelog",
   "commit": false,
   "ignore": [],
-  "fixed": [["@sinval/*"]],
+  "fixed": [["@sinvaljs/*"]],
   "linked": [],
   "updateInternalDependencies": "patch",
   "privatePackages": false

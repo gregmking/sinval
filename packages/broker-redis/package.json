@@ -1,5 +1,5 @@
 {
-  "name": "@sinval/broker-redis",
+  "name": "@sinvaljs/broker-redis",
   "version": "0.1.0",
   "description": "Redis/Valkey Streams broker for fanning sinval invalidations out across hub instances.",
   "keywords": [
@@ -52,8 +52,8 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@sinval/core": "workspace:*",
-    "@sinval/pg": "workspace:*"
+    "@sinvaljs/core": "workspace:*",
+    "@sinvaljs/pg": "workspace:*"
   },
   "devDependencies": {
     "fast-check": "^3.23.2"

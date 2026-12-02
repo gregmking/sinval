@@ -1,24 +1,29 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { EpochFence, SinvalEventSource, parseEpoch, type SinvalSourceStatus } from '@sinval/client';
+import {
+  EpochFence,
+  SinvalEventSource,
+  parseEpoch,
+  type SinvalSourceStatus,
+} from '@sinvaljs/client';
 import {
   SINVAL_EPOCH_HEADER,
   compareSnapshots,
   defineSinvalContract,
   encodeScopeKey,
   parsePgSnapshot,
-} from '@sinval/core';
-import { setSinvalEpoch, sinvalFastify } from '@sinval/fastify';
+} from '@sinvaljs/core';
+import { setSinvalEpoch, sinvalFastify } from '@sinvaljs/fastify';
 import {
   SinvalPgRelay,
   emitHint,
   emitRevocation,
   ensureSinvalSchema,
   readSinvalEpoch,
-} from '@sinval/pg';
-import { SinvalCutover, SinvalQueryBridge, sinvalMeta } from '@sinval/react-query';
-import { SinvalHub } from '@sinval/server';
+} from '@sinvaljs/pg';
+import { SinvalCutover, SinvalQueryBridge, sinvalMeta } from '@sinvaljs/react-query';
+import { SinvalHub } from '@sinvaljs/server';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import type { Client, PoolClient } from 'pg';
 import { seededRandom } from './reference-subscriber.js';

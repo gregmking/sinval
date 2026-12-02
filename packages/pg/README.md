@@ -1,10 +1,10 @@
-# @sinval/pg
+# @sinvaljs/pg
 
 The PostgreSQL side of [sinval](https://github.com/gregmking/sinval): emit invalidation hints
 inside your transactions, and relay committed hints to the hub.
 
 ```bash
-npm install @sinval/pg pg
+npm install @sinvaljs/pg pg
 ```
 
 Requires PostgreSQL 14 or later and Node.js 22 or later. `pg` (node-postgres) is a peer
@@ -13,7 +13,7 @@ dependency; Drizzle transactions on node-postgres work through `fromDrizzle(tx)`
 ## Emit
 
 ```ts
-import { emitHint, ensureSinvalSchema, withTenantTransaction } from '@sinval/pg';
+import { emitHint, ensureSinvalSchema, withTenantTransaction } from '@sinvaljs/pg';
 
 await ensureSinvalSchema(pool); // outbox table and partitions; idempotent
 
@@ -32,7 +32,7 @@ The hint is a row in the same transaction: it exists if and only if the write co
 ## Relay
 
 ```ts
-import { SinvalPgRelay } from '@sinval/pg';
+import { SinvalPgRelay } from '@sinvaljs/pg';
 
 const relay = new SinvalPgRelay({
   connect: async () => {
@@ -40,7 +40,7 @@ const relay = new SinvalPgRelay({
     await client.connect();
     return client;
   },
-  onTick: (tick) => hub.onTick(tick), // a SinvalHub from @sinval/server
+  onTick: (tick) => hub.onTick(tick), // a SinvalHub from @sinvaljs/server
 });
 await relay.start();
 ```

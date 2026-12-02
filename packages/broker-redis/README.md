@@ -1,17 +1,17 @@
-# @sinval/broker-redis
+# @sinvaljs/broker-redis
 
 Fan [sinval](https://github.com/gregmking/sinval) hints out to every server instance through a
 Redis or Valkey stream.
 
 ```bash
-npm install @sinval/broker-redis ioredis
+npm install @sinvaljs/broker-redis ioredis
 ```
 
 With one server instance you do not need this package. With several, one relay leader publishes
 each tick to a stream and every instance reads all of it:
 
 ```ts
-import { SinvalRedisPublisher, SinvalRedisSubscriber } from '@sinval/broker-redis';
+import { SinvalRedisPublisher, SinvalRedisSubscriber } from '@sinvaljs/broker-redis';
 import { Redis } from 'ioredis';
 
 // Every instance runs a relay; the advisory lock makes one of them the leader.

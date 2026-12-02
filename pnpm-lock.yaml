@@ -227,10 +227,10 @@ importers:
 
   packages/broker-redis:
     dependencies:
-      '@sinval/core':
+      '@sinvaljs/core':
         specifier: workspace:*
         version: link:../core
-      '@sinval/pg':
+      '@sinvaljs/pg':
         specifier: workspace:*
         version: link:../pg
     devDependencies:
@@ -240,7 +240,7 @@ importers:
 
   packages/client:
     dependencies:
-      '@sinval/core':
+      '@sinvaljs/core':
         specifier: workspace:*
         version: link:../core
 
@@ -252,10 +252,10 @@ importers:
 
   packages/fastify:
     dependencies:
-      '@sinval/core':
+      '@sinvaljs/core':
         specifier: workspace:*
         version: link:../core
-      '@sinval/server':
+      '@sinvaljs/server':
         specifier: workspace:*
         version: link:../server
     devDependencies:
@@ -265,7 +265,7 @@ importers:
 
   packages/pg:
     dependencies:
-      '@sinval/core':
+      '@sinvaljs/core':
         specifier: workspace:*
         version: link:../core
       '@types/pg':
@@ -281,10 +281,10 @@ importers:
 
   packages/react-query:
     dependencies:
-      '@sinval/client':
+      '@sinvaljs/client':
         specifier: workspace:*
         version: link:../client
-      '@sinval/core':
+      '@sinvaljs/core':
         specifier: workspace:*
         version: link:../core
     devDependencies:
@@ -300,28 +300,28 @@ importers:
 
   packages/server:
     dependencies:
-      '@sinval/core':
+      '@sinvaljs/core':
         specifier: workspace:*
         version: link:../core
-      '@sinval/pg':
+      '@sinvaljs/pg':
         specifier: workspace:*
         version: link:../pg
 
   packages/verify:
     dependencies:
-      '@sinval/broker-redis':
+      '@sinvaljs/broker-redis':
         specifier: workspace:*
         version: link:../broker-redis
-      '@sinval/client':
+      '@sinvaljs/client':
         specifier: workspace:*
         version: link:../client
-      '@sinval/core':
+      '@sinvaljs/core':
         specifier: workspace:*
         version: link:../core
-      '@sinval/pg':
+      '@sinvaljs/pg':
         specifier: workspace:*
         version: link:../pg
-      '@sinval/server':
+      '@sinvaljs/server':
         specifier: workspace:*
         version: link:../server
       pg:
@@ -334,10 +334,10 @@ importers:
       '@hono/node-server':
         specifier: 2.1.9
         version: 2.1.9(hono@4.13.19)
-      '@sinval/fastify':
+      '@sinvaljs/fastify':
         specifier: workspace:*
         version: link:../fastify
-      '@sinval/react-query':
+      '@sinvaljs/react-query':
         specifier: workspace:*
         version: link:../react-query
       '@tanstack/react-query':

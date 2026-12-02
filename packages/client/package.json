@@ -1,5 +1,5 @@
 {
-  "name": "@sinval/client",
+  "name": "@sinvaljs/client",
   "version": "0.1.0",
   "description": "Browser and Node client for sinval: SSE subscription, resume tokens and epoch tracking.",
   "keywords": [
@@ -47,6 +47,6 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@sinval/core": "workspace:*"
+    "@sinvaljs/core": "workspace:*"
   }
 }

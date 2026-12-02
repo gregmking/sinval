@@ -1,4 +1,4 @@
-import { parseSseFrame, type SinvalSseFrame } from '@sinval/core';
+import { parseSseFrame, type SinvalSseFrame } from '@sinvaljs/core';
 
 export interface SseClientOptions {
   readonly headers?: Record<string, string>;

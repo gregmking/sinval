@@ -1,4 +1,4 @@
-import type { EventDefinition, ScopeInput, ScopeSchema, SinvalContract } from '@sinval/core';
+import type { EventDefinition, ScopeInput, ScopeSchema, SinvalContract } from '@sinvaljs/core';
 import { sinvalMeta, type SinvalQueryDeps } from './bridge.js';
 import type { CutoverOptions } from './cutover.js';
 

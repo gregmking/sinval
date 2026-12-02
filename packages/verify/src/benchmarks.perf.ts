@@ -14,9 +14,9 @@ import Fastify from 'fastify';
 import { Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { SinvalRedisPublisher, SinvalRedisSubscriber } from '@sinval/broker-redis';
-import { defineSinvalContract, encodeScopeKey } from '@sinval/core';
-import { sinvalFastify } from '@sinval/fastify';
+import { SinvalRedisPublisher, SinvalRedisSubscriber } from '@sinvaljs/broker-redis';
+import { defineSinvalContract, encodeScopeKey } from '@sinvaljs/core';
+import { sinvalFastify } from '@sinvaljs/fastify';
 import {
   SinvalPgRelay,
   emitHint,
@@ -26,8 +26,8 @@ import {
   pruneExpiredPartitions,
   type SinvalTick,
   type SinvalWakeupMode,
-} from '@sinval/pg';
-import { SinvalHub } from '@sinval/server';
+} from '@sinvaljs/pg';
+import { SinvalHub } from '@sinvaljs/server';
 import type { Client } from 'pg';
 import { SseTestClient } from './sse-client.js';
 import { startTestPostgres, type TestPostgresHarness } from './test-db.js';

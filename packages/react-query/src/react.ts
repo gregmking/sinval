@@ -1,4 +1,4 @@
-import type { SinvalSourceListeners, SinvalSourceStatus } from '@sinval/client';
+import type { SinvalSourceListeners, SinvalSourceStatus } from '@sinvaljs/client';
 import { hashKey } from '@tanstack/react-query';
 import {
   createContext,

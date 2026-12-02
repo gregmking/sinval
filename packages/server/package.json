@@ -1,5 +1,5 @@
 {
-  "name": "@sinval/server",
+  "name": "@sinvaljs/server",
   "version": "0.1.0",
   "description": "Framework-neutral sinval hub: scoped SSE subscriptions, authorization, replay and backpressure. Includes a Web Fetch handler.",
   "keywords": [
@@ -49,7 +49,7 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@sinval/core": "workspace:*",
-    "@sinval/pg": "workspace:*"
+    "@sinvaljs/core": "workspace:*",
+    "@sinvaljs/pg": "workspace:*"
   }
 }

@@ -1,6 +1,6 @@
 // Shared by the server and the browser. Scopes are what clients subscribe to; events are the
 // contentless hints the server emits inside its transactions.
-import { defineSinvalContract } from '@sinval/core';
+import { defineSinvalContract } from '@sinvaljs/core';
 import { z } from 'zod';
 
 export const contract = defineSinvalContract({

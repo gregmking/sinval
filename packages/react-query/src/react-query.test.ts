@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { SinvalSourceListeners, SinvalTiming } from '@sinval/client';
-import type { SinvalWireHint } from '@sinval/core';
+import type { SinvalSourceListeners, SinvalTiming } from '@sinvaljs/client';
+import type { SinvalWireHint } from '@sinvaljs/core';
 import { QueryClient, QueryObserver, type QueryKey } from '@tanstack/react-query';
 import { SinvalQueryBridge, sinvalMeta, type SinvalQueryBridgeOptions } from './bridge.js';
 import { SinvalCutover, type CutoverState } from './cutover.js';

@@ -7,8 +7,8 @@ import {
   type SinvalOpenEvent,
   type SinvalSourceListeners,
   type SinvalTiming,
-} from '@sinval/client';
-import { compareSnapshots, decodeCursor, type SinvalWireHint } from '@sinval/core';
+} from '@sinvaljs/client';
+import { compareSnapshots, decodeCursor, type SinvalWireHint } from '@sinvaljs/core';
 import {
   hashKey,
   type Query,

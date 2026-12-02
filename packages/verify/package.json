@@ -1,5 +1,5 @@
 {
-  "name": "@sinval/verify",
+  "name": "@sinvaljs/verify",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -16,18 +16,18 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@sinval/broker-redis": "workspace:*",
-    "@sinval/client": "workspace:*",
-    "@sinval/core": "workspace:*",
-    "@sinval/pg": "workspace:*",
-    "@sinval/server": "workspace:*",
+    "@sinvaljs/broker-redis": "workspace:*",
+    "@sinvaljs/client": "workspace:*",
+    "@sinvaljs/core": "workspace:*",
+    "@sinvaljs/pg": "workspace:*",
+    "@sinvaljs/server": "workspace:*",
     "pg": "^8.15.6"
   },
   "devDependencies": {
     "@embedded-postgres/windows-x64": "17.12.0-beta.19",
     "@hono/node-server": "2.1.9",
-    "@sinval/fastify": "workspace:*",
-    "@sinval/react-query": "workspace:*",
+    "@sinvaljs/fastify": "workspace:*",
+    "@sinvaljs/react-query": "workspace:*",
     "@tanstack/react-query": "5.108.0",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",

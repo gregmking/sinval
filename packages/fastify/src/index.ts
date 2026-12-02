@@ -1,11 +1,11 @@
-import { SINVAL_EPOCH_HEADER, SinvalCursorError } from '@sinval/core';
+import { SINVAL_EPOCH_HEADER, SinvalCursorError } from '@sinvaljs/core';
 import {
   SinvalAuthorizationError,
   SinvalRequestError,
   type SinvalConnection,
   type SinvalHub,
   type SinvalPrincipal,
-} from '@sinval/server';
+} from '@sinvaljs/server';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 
 /**

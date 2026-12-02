@@ -8,7 +8,7 @@ export default defineConfig({
   resolve: {
     alias: [
       {
-        find: /^@sinval\/([a-z-]+)$/,
+        find: /^@sinvaljs\/([a-z-]+)$/,
         replacement: path.join(rootDir, 'packages/$1/src/index.ts'),
       },
     ],

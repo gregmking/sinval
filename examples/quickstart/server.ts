@@ -1,12 +1,12 @@
-import { setSinvalEpoch, sinvalFastify } from '@sinval/fastify';
+import { setSinvalEpoch, sinvalFastify } from '@sinvaljs/fastify';
 import {
   SinvalPgRelay,
   emitHint,
   ensureSinvalSchema,
   readSinvalEpoch,
   withTenantTransaction,
-} from '@sinval/pg';
-import { SinvalHub, type SinvalPrincipal } from '@sinval/server';
+} from '@sinvaljs/pg';
+import { SinvalHub, type SinvalPrincipal } from '@sinvaljs/server';
 import Fastify, { type FastifyRequest } from 'fastify';
 import pg from 'pg';
 import { contract } from './contract.js';

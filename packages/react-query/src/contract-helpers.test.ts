@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defineSinvalContract, type StandardSchemaV1 } from '@sinval/core';
+import { defineSinvalContract, type StandardSchemaV1 } from '@sinvaljs/core';
 import { createContractHelpers } from './contract-helpers.js';
 
 function objectSchema<T extends Readonly<Record<string, string>>>(

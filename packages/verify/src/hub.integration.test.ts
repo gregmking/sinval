@@ -4,8 +4,8 @@ import { getRequestListener } from '@hono/node-server';
 import Fastify from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { SINVAL_ALL_SCOPES, defineSinvalContract, encodeScopeKey } from '@sinval/core';
-import { sinvalFastify } from '@sinval/fastify';
+import { SINVAL_ALL_SCOPES, defineSinvalContract, encodeScopeKey } from '@sinvaljs/core';
+import { sinvalFastify } from '@sinvaljs/fastify';
 import {
   SinvalPgRelay,
   emitHint,
@@ -15,14 +15,14 @@ import {
   pruneExpiredPartitions,
   withTenantTransaction,
   type QueryExecutor,
-} from '@sinval/pg';
+} from '@sinvaljs/pg';
 import {
   SinvalHub,
   createSinvalHandler,
   type SinvalCloseReason,
   type SinvalHubEvent,
   type SinvalSink,
-} from '@sinval/server';
+} from '@sinvaljs/server';
 import type { Client } from 'pg';
 import { seededRandom } from './reference-subscriber.js';
 import { SseTestClient } from './sse-client.js';
@@ -37,7 +37,7 @@ const ws = (workspaceId: string) => encodeScopeKey('workspace', { workspaceId })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * The gate runs once per HTTP adapter: `@sinval/fastify`, and `createSinvalHandler` (the Web
+ * The gate runs once per HTTP adapter: `@sinvaljs/fastify`, and `createSinvalHandler` (the Web
  * `Request`/`Response` handler) served by `@hono/node-server`, the usual way to run a fetch
  * handler on Node.
  */

@@ -13,13 +13,13 @@ import {
   type SinvalOutboxRow,
   type SinvalSseFrame,
   type SinvalWireHint,
-} from '@sinval/core';
+} from '@sinvaljs/core';
 import {
   getCurrentSnapshot,
   streamReplayFromCursor,
   type QueryExecutor,
   type SinvalTick,
-} from '@sinval/pg';
+} from '@sinvaljs/pg';
 import { SinvalAuthorizationError, SinvalRequestError } from './errors.js';
 
 /** Who is connecting. Both values come from the application's own authentication. */
@@ -169,7 +169,7 @@ const DEFAULTS = {
  *
  * One hub serves the connections of one process and needs every relay tick, contiguously. In one
  * process, feed it the relay directly; across pods, feed each pod's hub from
- * `SinvalRedisSubscriber` (`@sinval/broker-redis`, ADR-006).
+ * `SinvalRedisSubscriber` (`@sinvaljs/broker-redis`, ADR-006).
  */
 export class SinvalHub {
   private readonly executor: QueryExecutor;

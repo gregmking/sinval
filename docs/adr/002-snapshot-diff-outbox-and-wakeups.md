@@ -86,7 +86,7 @@ between any two of them. The browser resumes from the `id` of the **last frame i
 
 A drop mid-tick therefore replays the whole tick (at-least-once, harmless for invalidation). The
 naive alternative, `cur` on every frame, silently loses the rest of the tick.
-`hintFramesForPage` in `@sinval/core` implements the rule. The relay's `onTick` pages carry
+`hintFramesForPage` in `@sinvaljs/core` implements the rule. The relay's `onTick` pages carry
 `final`, and a consumer must not advance a cursor to `curSnapshot` before the final page. Each tick
 first delivers its control rows (`sinval.*`, kind `control`) and then its hint pages, so a consumer
 can apply revocations before hints that the same tick orders earlier by `txid` (ADR-004 §3). The
@@ -107,7 +107,7 @@ its own ticks.
 ### 6. Dedicated Session Connection, Reconnect, and Leadership
 
 Session-scoped advisory locks (`pg_try_advisory_lock`) and `LISTEN` break under PgBouncer
-transaction pooling. `@sinval/pg` accepts a pooled `QueryExecutor` for application `emit(tx)` calls
+transaction pooling. `@sinvaljs/pg` accepts a pooled `QueryExecutor` for application `emit(tx)` calls
 and a separate dedicated session-mode connection for the relay: either a fixed `sessionClient` or a
 `connect` factory.
 

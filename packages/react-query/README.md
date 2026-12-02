@@ -1,16 +1,16 @@
-# @sinval/react-query
+# @sinvaljs/react-query
 
 [TanStack Query](https://tanstack.com/query) integration for
 [sinval](https://github.com/gregmking/sinval): committed PostgreSQL changes invalidate the queries
 that depend on them.
 
 ```bash
-npm install @sinval/react-query @sinval/client @tanstack/react-query react
+npm install @sinvaljs/react-query @sinvaljs/client @tanstack/react-query react
 ```
 
 ```tsx
-import { SinvalEventSource } from '@sinval/client';
-import { SinvalProvider, SinvalQueryBridge, createContractHelpers } from '@sinval/react-query';
+import { SinvalEventSource } from '@sinvaljs/client';
+import { SinvalProvider, SinvalQueryBridge, createContractHelpers } from '@sinvaljs/react-query';
 
 const sinval = createContractHelpers(contract);
 const source = new SinvalEventSource({ url: '/sinval/events', scopes: [/* scope keys */] });

@@ -1,5 +1,5 @@
 {
-  "name": "@sinval/fastify",
+  "name": "@sinvaljs/fastify",
   "version": "0.1.0",
   "description": "Fastify adapter for the sinval hub.",
   "keywords": [
@@ -50,8 +50,8 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@sinval/core": "workspace:*",
-    "@sinval/server": "workspace:*"
+    "@sinvaljs/core": "workspace:*",
+    "@sinvaljs/server": "workspace:*"
   },
   "peerDependencies": {
     "fastify": "^5.0.0"

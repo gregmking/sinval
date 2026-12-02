@@ -4,7 +4,7 @@ import {
   type ScopeInputForEvent,
   type ScopeSchema,
   type SinvalContract,
-} from '@sinval/core';
+} from '@sinvaljs/core';
 import type { QueryExecutor } from './executor.js';
 import { assertValidIdent } from './schema.js';
 

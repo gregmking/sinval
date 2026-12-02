@@ -22,7 +22,7 @@ import {
   snapshotsEqual,
 } from './index.js';
 
-describe('@sinval/core snapshot & cursor codec', () => {
+describe('@sinvaljs/core snapshot & cursor codec', () => {
   it('parses and formats pg_snapshot strings with and without xip entries', () => {
     const empty = parsePgSnapshot('100:100:');
     expect(empty).toEqual({ xmin: 100n, xmax: 100n, xip: [] });
@@ -90,7 +90,7 @@ describe('@sinval/core snapshot & cursor codec', () => {
   });
 });
 
-describe('@sinval/core cursor size limit', () => {
+describe('@sinvaljs/core cursor size limit', () => {
   it('rejects cursors longer than the accepted maximum before parsing them', () => {
     const huge = `v1:1:1000000:${Array.from({ length: 2000 }, (_, i) => i + 1).join(',')}`;
     expect(huge.length).toBeGreaterThan(MAX_ACCEPTED_CURSOR_BYTES);
@@ -99,7 +99,7 @@ describe('@sinval/core cursor size limit', () => {
   });
 });
 
-describe('@sinval/core contract DSL', () => {
+describe('@sinvaljs/core contract DSL', () => {
   const contract = defineSinvalContract({
     scopes: {
       workspace: z.object({ workspaceId: z.string().uuid() }),
@@ -202,7 +202,7 @@ describe('@sinval/core contract DSL', () => {
   });
 });
 
-describe('@sinval/core SSE wire framing', () => {
+describe('@sinvaljs/core SSE wire framing', () => {
   it('round-trips hint, resync_required, and heartbeat frames', () => {
     const hintFrame = {
       kind: 'hint' as const,
