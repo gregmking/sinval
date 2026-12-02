@@ -20,7 +20,9 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['packages/*/src/**/*.ts'],
-      exclude: ['packages/*/src/**/*.test.ts'],
+      // Thresholds apply to the combined unit + integration run (`pnpm test:coverage`); the
+      // relay and partition maintenance are only reachable against a real database.
+      exclude: ['packages/*/src/**/*.test.ts', 'packages/verify/src/test-db.ts'],
       reporter: ['text-summary', 'html'],
       thresholds: { statements: 80, branches: 75, functions: 85, lines: 80 },
     },

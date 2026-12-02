@@ -8,3 +8,9 @@ allowBuilds:
   '@embedded-postgres/linux-x64': true
   '@embedded-postgres/darwin-arm64': true
   '@embedded-postgres/darwin-x64': true
+
+# Windows on ARM: also install x64 native packages (run under x64 emulation) so the
+# embedded PostgreSQL test harness works locally. See packages/verify/src/test-db.ts.
+supportedArchitectures:
+  os: [current]
+  cpu: [current, x64]

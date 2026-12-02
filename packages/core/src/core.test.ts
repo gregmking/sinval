@@ -11,6 +11,10 @@ import {
   encodeScopeKey,
   formatPgSnapshot,
   formatSseFrame,
+  hintFramesForPage,
+  isControlEventType,
+  MAX_ACCEPTED_CURSOR_BYTES,
+  type StandardSchemaV1,
   isSnapshotLeq,
   isVisibleInSnapshot,
   parsePgSnapshot,
@@ -86,6 +90,15 @@ describe('@sinval/core snapshot & cursor codec', () => {
   });
 });
 
+describe('@sinval/core cursor size limit', () => {
+  it('rejects cursors longer than the accepted maximum before parsing them', () => {
+    const huge = `v1:1:1000000:${Array.from({ length: 2000 }, (_, i) => i + 1).join(',')}`;
+    expect(huge.length).toBeGreaterThan(MAX_ACCEPTED_CURSOR_BYTES);
+    expect(() => decodeCursor(huge)).toThrow(SinvalCursorError);
+    expect(decodeCursor(huge, huge.length).kind).toBe('v1');
+  });
+});
+
 describe('@sinval/core contract DSL', () => {
   const contract = defineSinvalContract({
     scopes: {
@@ -131,6 +144,54 @@ describe('@sinval/core contract DSL', () => {
     ).toThrow(SinvalContractError);
   });
 
+  it('accepts any synchronous Standard Schema validator, not just Zod', () => {
+    const handRolled: StandardSchemaV1<unknown, { readonly orgId: string }> = {
+      '~standard': {
+        version: 1,
+        vendor: 'hand-rolled',
+        validate: (value) =>
+          typeof value === 'object' &&
+          value !== null &&
+          typeof (value as { orgId?: unknown }).orgId === 'string'
+            ? { value: { orgId: (value as { orgId: string }).orgId } }
+            : { issues: [{ message: 'orgId must be a string' }] },
+      },
+    };
+    const c = defineSinvalContract({
+      scopes: { org: handRolled },
+      events: { 'org.changed': { scope: 'org' } },
+    });
+    expect(c.validateEmit('org.changed', { scope: { orgId: 'o-1' } }).scopeKey).toBe(
+      'org:orgId=o-1',
+    );
+    expect(() => c.validateEmit('org.changed', { scope: { orgId: 7 } })).toThrow(
+      /orgId must be a string/,
+    );
+  });
+
+  it('rejects async scope schemas and non-primitive scope values', () => {
+    const asyncSchema = z.object({ id: z.string() }).refine(async () => true);
+    const c = defineSinvalContract({
+      scopes: { a: asyncSchema },
+      events: { 'a.changed': { scope: 'a' } },
+    });
+    expect(() => c.validateEmit('a.changed', { scope: { id: 'x' } })).toThrow(/async schema/);
+
+    const nested = defineSinvalContract({
+      // The ScopeSchema type already rejects this at compile time; check the runtime guard too.
+      scopes: {
+        n: z.object({ inner: z.object({ x: z.string() }) }) as unknown as StandardSchemaV1<
+          unknown,
+          Readonly<Record<string, string>>
+        >,
+      },
+      events: { 'n.changed': { scope: 'n' } },
+    });
+    expect(() => nested.validateEmit('n.changed', { scope: { inner: { x: 'y' } } })).toThrow(
+      /must be a string, number, or boolean/,
+    );
+  });
+
   it('rejects reserved sinval.* event names and invalid scope references', () => {
     expect(() =>
       defineSinvalContract({
@@ -170,6 +231,33 @@ describe('@sinval/core SSE wire framing', () => {
       id: 'v1:1:1:',
     });
     expect(parseSseFrame(formatSseFrame({ kind: 'heartbeat' }))).toEqual({ kind: 'heartbeat' });
+  });
+
+  it('never formats control events (sinval.*) as hint frames', () => {
+    expect(isControlEventType('sinval.revoked')).toBe(true);
+    expect(isControlEventType('item.changed')).toBe(false);
+    expect(() =>
+      formatSseFrame({
+        kind: 'hint',
+        id: 'v1:1:1:',
+        hint: { scopeKey: 'principal:id=u1', eventType: 'sinval.revoked', entityId: 'u1' },
+      }),
+    ).toThrow(/control event/);
+  });
+
+  it('applies the per-frame cursor rule: only the last frame of the final page carries cur', () => {
+    const hint = (id: string) => ({ scopeKey: 's', eventType: 'e', entityId: id });
+    const cursors = { prev: 'v1:1:1:', cur: 'v1:5:5:' };
+
+    const mid = hintFramesForPage([hint('a'), hint('b')], cursors, false);
+    expect(mid.map((f) => f.id)).toEqual([cursors.prev, cursors.prev]);
+
+    const last = hintFramesForPage([hint('c'), hint('d')], cursors, true);
+    expect(last.map((f) => f.id)).toEqual([cursors.prev, cursors.cur]);
+
+    // An empty final page still advances the cursor with a heartbeat.
+    expect(hintFramesForPage([], cursors, true)).toEqual([{ kind: 'heartbeat', id: cursors.cur }]);
+    expect(hintFramesForPage([], cursors, false)).toEqual([]);
   });
 
   it('rejects line-break injection in SSE ids', () => {

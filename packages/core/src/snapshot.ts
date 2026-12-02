@@ -138,6 +138,8 @@ export function snapshotsEqual(a: PgSnapshot, b: PgSnapshot): boolean {
 }
 
 export const DEFAULT_MAX_CURSOR_BYTES = 2048;
+/** Upper bound accepted by `decodeCursor`, with headroom over the encoder's budget. */
+export const MAX_ACCEPTED_CURSOR_BYTES = 4096;
 
 /**
  * Encode a PostgreSQL snapshot as an SSE `Last-Event-ID` cursor.
@@ -151,7 +153,8 @@ export function encodeCursor(
   maxBytes: number = DEFAULT_MAX_CURSOR_BYTES,
 ): string {
   const full = `v1:${formatPgSnapshot(snap)}`;
-  if (Buffer.byteLength(full, 'utf8') <= maxBytes) {
+  // Cursors are pure ASCII, so string length equals byte length (no Node `Buffer`: core runs in browsers).
+  if (full.length <= maxBytes) {
     return full;
   }
   return `v1x:${snap.xmin}`;
@@ -160,7 +163,14 @@ export function encodeCursor(
 /**
  * Decode an SSE `Last-Event-ID` cursor back into a typed `SinvalCursor`.
  */
-export function decodeCursor(raw: string): SinvalCursor {
+export function decodeCursor(
+  raw: string,
+  maxBytes: number = MAX_ACCEPTED_CURSOR_BYTES,
+): SinvalCursor {
+  // `Last-Event-ID` is client-controlled: bound it before parsing.
+  if (raw.length > maxBytes) {
+    throw new SinvalCursorError(`Cursor exceeds ${maxBytes} bytes.`);
+  }
   if (raw.startsWith('v1:')) {
     return { kind: 'v1', snapshot: parsePgSnapshot(raw.slice(3)) };
   }

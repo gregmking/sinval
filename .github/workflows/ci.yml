@@ -5,10 +5,14 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   check:
-    name: Build, Lint, Typecheck & Unit Tests
+    name: Build, lint, typecheck, unit tests
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -21,14 +25,22 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm format:check
-      - run: pnpm test:coverage
+      - run: pnpm test:unit
 
   integration-postgres:
-    name: Real PostgreSQL 17 Verification Suite
+    # Unit + integration together, so coverage thresholds measure the code paths that only a real
+    # database exercises (relay, partition maintenance, replay).
+    name: Real PostgreSQL ${{ matrix.postgres }} suite + coverage
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # 14 is the floor: DETACH PARTITION ... CONCURRENTLY / FINALIZE and pg_inherits.inhdetachpending.
+        postgres: ['14', '15', '16', '17']
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:${{ matrix.postgres }}-alpine
         env:
           POSTGRES_USER: sinval
           POSTGRES_PASSWORD: sinval_ci_password
@@ -49,13 +61,16 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: pnpm test:integration
+      - run: pnpm test:coverage
         env:
           SINVAL_TEST_DATABASE_URL: postgres://sinval:sinval_ci_password@127.0.0.1:5432/sinval
+          # More seeds than the local default for the randomized I-1 runs.
+          SINVAL_TEST_SEEDS: 1,2,3,5,7,11,13,42,99,123
 
   tla-model-check:
-    name: TLA+ Formal Model Check (TLC)
+    name: TLA+ model check (TLC)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -66,7 +81,20 @@ jobs:
         run: |
           curl -fsSL -o /tmp/tla2tools.jar \
             https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
-      - name: Run TLC on spec/sinval.tla
+      - name: Check all safety invariants (safe frame rule)
         run: |
           java -XX:+UseParallelGC -cp /tmp/tla2tools.jar tlc2.TLC \
             -workers auto -config spec/sinval.cfg spec/sinval.tla
+      - name: Negative control - the naive frame rule must violate NoSkippedCommittedEvent
+        run: |
+          set +e
+          java -XX:+UseParallelGC -cp /tmp/tla2tools.jar tlc2.TLC \
+            -workers auto -config spec/sinval-naive.cfg spec/sinval.tla > /tmp/naive.log 2>&1
+          status=$?
+          set -e
+          tail -40 /tmp/naive.log
+          if [ "$status" -eq 0 ]; then
+            echo "::error::TLC found no violation for the naive frame rule; the model lost its teeth."
+            exit 1
+          fi
+          grep -q "Invariant NoSkippedCommittedEvent is violated" /tmp/naive.log

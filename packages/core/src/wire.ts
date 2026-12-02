@@ -1,5 +1,10 @@
 import { SINVAL_RESYNC_EVENT } from './contract.js';
 
+/** Event types under the reserved `sinval.` prefix are internal control rows, never hints. */
+export function isControlEventType(eventType: string): boolean {
+  return eventType.startsWith('sinval.');
+}
+
 export interface SinvalOutboxRow {
   readonly txid: bigint;
   readonly seq: bigint;
@@ -52,6 +57,13 @@ export function formatSseFrame(frame: SinvalSseFrame): string {
     }
     case 'hint': {
       assertNoLineBreaks(frame.id, 'id');
+      // Control rows (e.g. `sinval.revoked`, whose entityId is a principal ID) are consumed by the
+      // hub and must never be fanned out to browsers as ordinary hints.
+      if (isControlEventType(frame.hint.eventType)) {
+        throw new Error(
+          `Refusing to send control event "${frame.hint.eventType}" as a hint frame.`,
+        );
+      }
       const data = JSON.stringify({
         scopeKey: frame.hint.scopeKey,
         eventType: frame.hint.eventType,
@@ -160,4 +172,33 @@ export function parseSseFrame(block: string): SinvalSseFrame | null {
   }
 
   return null;
+}
+
+/**
+ * Build the SSE frames for one page of a snapshot-diff tick or replay (ADR-002, "Per-frame cursor
+ * rule").
+ *
+ * A tick moves a subscriber from cursor `prev` to cursor `cur`, but may carry many hints and may be
+ * split into several pages. If every frame carried `cur`, a client that disconnected after the
+ * first frame would resume from `cur` and silently skip the rest. So every frame carries `prev`,
+ * except the last frame of the final page, which carries `cur`. A disconnect mid-tick therefore
+ * replays the whole tick from `prev`: duplicates are possible, losses are not. Invalidation hints
+ * are idempotent, so duplicates only cost an extra (coalesced) refetch.
+ */
+export function hintFramesForPage(
+  hints: readonly SinvalWireHint[],
+  cursors: { readonly prev: string; readonly cur: string },
+  finalPage: boolean,
+): SinvalSseFrame[] {
+  const frames: SinvalSseFrame[] = hints.map((hint) => ({ kind: 'hint', id: cursors.prev, hint }));
+  if (!finalPage) {
+    return frames;
+  }
+  const last = frames.at(-1);
+  if (last === undefined) {
+    // Nothing to deliver, but the cursor still advances.
+    return [{ kind: 'heartbeat', id: cursors.cur }];
+  }
+  frames[frames.length - 1] = { ...last, id: cursors.cur };
+  return frames;
 }

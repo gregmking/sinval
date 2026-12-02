@@ -6,7 +6,11 @@ export type ModelAction =
   | { readonly type: 'abort'; readonly txIndex: number }
   | { readonly type: 'leaderTick'; readonly persistNow: boolean }
   | { readonly type: 'brokerTrimHead' }
-  | { readonly type: 'podConsumeTick' }
+  /**
+   * Pod applies the head broker tick. With `interruptAfter = k`, the client's connection drops
+   * after the first `k` hint frames of the tick (only when the tick carries more than `k`).
+   */
+  | { readonly type: 'podConsumeTick'; readonly interruptAfter?: number }
   | { readonly type: 'clientDisconnect'; readonly useV1x: boolean }
   | { readonly type: 'clientReconnect' }
   | { readonly type: 'dropPartition' }
@@ -17,6 +21,14 @@ interface BrokerEntry {
   readonly cur: PgSnapshot;
   readonly events: ReadonlySet<bigint>;
 }
+
+/**
+ * Which SSE `id` each hint frame of a tick carries (ADR-002):
+ * - `safe`: every frame carries the subscriber's previous cursor; only the last frame carries
+ *   `cur`. A drop mid-tick replays the whole tick (at-least-once).
+ * - `naive`: every frame carries `cur`. A drop mid-tick loses the tick's remaining hints.
+ */
+export type FrameRule = 'safe' | 'naive';
 
 /**
  * Executable TypeScript mirror of `spec/sinval.tla` for property-based delivery
@@ -36,10 +48,36 @@ export class SinvalProtocolModel {
   clientSnap: PgSnapshot = { xmin: 1n, xmax: 1n, xip: [] };
   readonly clientDelivered = new Set<bigint>();
   clientDupCount = 0;
-  clientResynced = false;
+  /**
+   * Txids whose effects the client obtained by refetching state after `resync_required`
+   * (it invalidates every query, so everything committed and visible at that snapshot is covered).
+   */
+  readonly clientRefetched = new Set<bigint>();
+  /** Set when a v1x fallback, leader failover, or mid-tick drop permits at-least-once delivery. */
   usedFallbackOrFailover = false;
 
-  constructor(private readonly partSpan = 2n) {}
+  constructor(
+    private readonly partSpan = 2n,
+    private readonly frameRule: FrameRule = 'safe',
+  ) {}
+
+  /** Client invalidates everything and refetches at `snap`. */
+  private resyncClientAt(snap: PgSnapshot): void {
+    for (const [txid, st] of this.txState) {
+      if (st === 'committed' && isVisibleInSnapshot(txid, snap)) {
+        this.clientRefetched.add(txid);
+      }
+    }
+  }
+
+  private deliver(txids: Iterable<bigint>): void {
+    for (const t of txids) {
+      if (this.clientDelivered.has(t)) {
+        this.clientDupCount += 1;
+      }
+      this.clientDelivered.add(t);
+    }
+  }
 
   currentSnapshot(): PgSnapshot {
     const active: bigint[] = [];
@@ -152,22 +190,31 @@ export class SinvalProtocolModel {
         if (this.clientConnected) {
           const clientAlreadyCoversCur = isSnapshotLeq(cur, this.clientSnap);
           if (needsResync) {
-            this.clientResynced = true;
             if (!clientAlreadyCoversCur) {
+              this.resyncClientAt(cur);
               this.clientSnap = cur;
             }
             this.clientCursorMode = 'v1';
           } else if (!clientAlreadyCoversCur) {
-            for (const t of recovered) {
-              if (!isVisibleInSnapshot(t, this.clientSnap)) {
-                if (this.clientDelivered.has(t)) {
-                  this.clientDupCount += 1;
-                }
-                this.clientDelivered.add(t);
+            const forClient = [...recovered]
+              .filter((t) => !isVisibleInSnapshot(t, this.clientSnap))
+              .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+            const k = action.interruptAfter;
+            if (k !== undefined && k < forClient.length) {
+              // Connection drops after k frames. The last id the client saw decides what a
+              // reconnect replays from.
+              this.deliver(forClient.slice(0, k));
+              if (k > 0 && this.frameRule === 'naive') {
+                this.clientSnap = cur;
               }
+              this.clientConnected = false;
+              this.clientCursorMode = 'v1';
+              this.usedFallbackOrFailover = true;
+            } else {
+              this.deliver(forClient);
+              this.clientSnap = cur;
+              this.clientCursorMode = 'v1';
             }
-            this.clientSnap = cur;
-            this.clientCursorMode = 'v1';
           }
         }
         break;
@@ -186,18 +233,13 @@ export class SinvalProtocolModel {
         const cur = this.currentSnapshot();
         this.clientConnected = true;
         if (this.clientSnap.xmin < this.minRetainedTxid) {
-          this.clientResynced = true;
+          this.resyncClientAt(cur);
         } else {
-          const replayed =
+          this.deliver(
             this.clientCursorMode === 'v1'
               ? this.snapshotDiff(this.clientSnap, cur)
-              : this.xminReplay(this.clientSnap.xmin, cur);
-          for (const t of replayed) {
-            if (this.clientDelivered.has(t)) {
-              this.clientDupCount += 1;
-            }
-            this.clientDelivered.add(t);
-          }
+              : this.xminReplay(this.clientSnap.xmin, cur),
+          );
         }
         this.clientSnap = cur;
         this.clientCursorMode = 'v1';
@@ -225,15 +267,14 @@ export class SinvalProtocolModel {
   }
 
   assertInvariants(): void {
-    // 1. NoSkippedCommittedEvent
-    if (!this.clientResynced) {
-      for (const [txid, st] of this.txState) {
-        if (st === 'committed' && isVisibleInSnapshot(txid, this.clientSnap)) {
-          if (!this.clientDelivered.has(txid)) {
-            throw new Error(
-              `Invariant violation (NoSkippedCommittedEvent): committed txid ${txid} visible in clientSnap but missing from clientDelivered.`,
-            );
-          }
+    // 1. NoSkippedCommittedEvent: every committed txid the client's cursor claims to cover was
+    //    either delivered as a hint or covered by a resync refetch. Never vacuous.
+    for (const [txid, st] of this.txState) {
+      if (st === 'committed' && isVisibleInSnapshot(txid, this.clientSnap)) {
+        if (!this.clientDelivered.has(txid) && !this.clientRefetched.has(txid)) {
+          throw new Error(
+            `Invariant violation (NoSkippedCommittedEvent): committed txid ${txid} visible in clientSnap but neither delivered nor refetched.`,
+          );
         }
       }
     }

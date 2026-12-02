@@ -13,26 +13,59 @@ export interface QueryExecutor {
 }
 
 interface DrizzleLikeTx {
-  readonly $client?: QueryExecutor;
+  /** Present only on the root `db` object returned by `drizzle()`, never on a transaction. */
+  readonly $client?: unknown;
   readonly session?: {
-    readonly client?: QueryExecutor;
+    readonly client?: unknown;
   };
 }
 
-/**
- * Adapt a Drizzle node-postgres transaction (`db.transaction(async (tx) => ...)`)
- * into a `QueryExecutor` without coupling `@sinval/pg` to `drizzle-orm`.
- */
-export function fromDrizzle(tx: DrizzleLikeTx): QueryExecutor {
-  if (tx.$client && typeof tx.$client.query === 'function') {
-    return tx.$client;
-  }
-  if (tx.session?.client && typeof tx.session.client.query === 'function') {
-    return tx.session.client;
-  }
-  throw new Error(
-    'fromDrizzle(tx) requires a node-postgres Drizzle transaction exposing `$client` or `session.client`.',
+function isQueryExecutor(value: unknown): value is QueryExecutor {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { query?: unknown }).query === 'function'
   );
+}
+
+/** Heuristic: `pg.Pool` exposes `totalCount`; pool wrappers usually keep "Pool" in the class name. */
+function isPoolLike(value: object): boolean {
+  if (typeof (value as { totalCount?: unknown }).totalCount === 'number') {
+    return true;
+  }
+  const proto: unknown = Object.getPrototypeOf(value);
+  const ctor = (proto as { constructor?: { name?: unknown } } | null)?.constructor;
+  return typeof ctor?.name === 'string' && ctor.name.includes('Pool');
+}
+
+/**
+ * Adapt a Drizzle node-postgres transaction (`db.transaction(async (tx) => ...)`) into a
+ * `QueryExecutor` without coupling `@sinval/pg` to `drizzle-orm`.
+ *
+ * Returns the transaction's dedicated `PoolClient`, so `emit()` runs inside the same transaction
+ * as your domain writes. Passing the root `db` (or anything backed by a `pg.Pool`) throws: each
+ * pool query may run on a different connection outside the transaction, which would silently
+ * reintroduce the dual-write bug the outbox exists to prevent.
+ */
+export function fromDrizzle(txLike: object): QueryExecutor {
+  const tx = txLike as DrizzleLikeTx;
+  if (tx.$client !== undefined) {
+    throw new Error(
+      'fromDrizzle() received the root Drizzle `db`, not a transaction. Call it with the `tx` passed to `db.transaction(async (tx) => ...)`.',
+    );
+  }
+  const client = tx.session?.client;
+  if (!isQueryExecutor(client)) {
+    throw new Error(
+      'fromDrizzle(tx) requires a node-postgres Drizzle transaction exposing `session.client`.',
+    );
+  }
+  if (isPoolLike(client)) {
+    throw new Error(
+      'fromDrizzle(tx) resolved to a pg.Pool rather than a transaction client; emit() would run outside the transaction.',
+    );
+  }
+  return client;
 }
 
 export interface TenantTxOptions {
@@ -62,6 +95,7 @@ export async function withTenantTransaction<T>(
   }
 
   const client = await pool.connect();
+  let releaseError: Error | undefined;
   try {
     await client.query('BEGIN');
     // Third argument `true` scopes the GUC strictly to the current transaction.
@@ -72,12 +106,13 @@ export async function withTenantTransaction<T>(
   } catch (err) {
     try {
       await client.query('ROLLBACK');
-    } catch {
-      // Preserve the original failure if ROLLBACK also fails on a broken socket.
+    } catch (rollbackErr) {
+      // The connection is unusable: destroy it instead of returning it to the pool.
+      releaseError = rollbackErr instanceof Error ? rollbackErr : new Error(String(rollbackErr));
     }
     throw err;
   } finally {
-    client.release();
+    client.release(releaseError);
   }
 }
 

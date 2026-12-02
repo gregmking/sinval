@@ -2,8 +2,10 @@
 (*
  * Formal TLA+ specification of the sinval snapshot-diff outbox, reconnect
  * cursor (exact v1 snapshot and v1x xmin-only fallback), xid8-range partition
- * retention drop, and advisory-locked relay leader failover with broker trim-gap
- * replay.
+ * retention drop, advisory-locked relay leader failover with broker trim-gap
+ * replay, and the per-frame SSE cursor rule (a connection may drop mid-tick).
+ *
+ * Mirrored by packages/verify/src/history-checker.ts (fast-check); keep both in sync.
  *
  * Run with TLC:
  *   java -cp tla2tools.jar tlc2.TLC -config spec/sinval.cfg spec/sinval.tla
@@ -14,7 +16,10 @@ CONSTANTS
   MaxTxid,          \* Upper bound on allocated xid8 values in finite model check (e.g. 5)
   PartSpan,         \* xid8 width per partition (e.g. 2)
   AllowFallback,    \* TRUE to explore v1x xmin-only cursor fallback
-  AllowFailover     \* TRUE to explore leader crash + Valkey trim-gap replay
+  AllowFailover,    \* TRUE to explore leader crash + Valkey trim-gap replay
+  FrameRule         \* "safe" (prev id until the tick's last frame) or "naive" (cur on every frame)
+
+ASSUME FrameRule \in {"safe", "naive"}
 
 Txids == 1..MaxTxid
 PartBounds == { p * PartSpan + 1 : p \in 0..((MaxTxid \div PartSpan) + 1) }
@@ -33,14 +38,14 @@ VARIABLES
   clientSnap,       \* Client's last acknowledged snapshot (or xmin if v1x)
   clientDelivered,  \* Set of txids delivered to the client
   clientDupCount,   \* Count of duplicate deliveries to the client
-  clientResynced,   \* Boolean: client received resync_required (invalidates all active queries)
-  usedFallbackOrFailover \* Auxiliary flag tracking whether v1x or failover occurred
+  clientRefetched,  \* Txids covered by refetching state after resync_required (all queries invalidated)
+  usedFallbackOrFailover \* Aux flag: v1x fallback, failover, or mid-tick drop (at-least-once allowed)
 
 vars == <<
   nextTxid, txState, outbox, minRetainedTxid,
   leaderSnap, persistedSnap, brokerLog, podSnap,
   clientConnected, clientCursorMode, clientSnap,
-  clientDelivered, clientDupCount, clientResynced,
+  clientDelivered, clientDupCount, clientRefetched,
   usedFallbackOrFailover
 >>
 
@@ -83,6 +88,20 @@ XminReplay(xminVal, cur) ==
       /\ VisibleInSnapshot(t, cur)
   }
 
+\* After resync_required the client refetches: everything committed and visible in snap is covered.
+RefetchAt(snap) == { t \in Txids : txState[t] = "committed" /\ VisibleInSnapshot(t, snap) }
+
+\* Hint frames go out in txid order; a drop after some frames delivered a strict prefix.
+StrictPrefixes(S) == { P \in SUBSET S : P /= S /\ \A a \in P, b \in S \ P : a < b }
+
+\* How the pod resolves the head broker tick (shared by both PodConsumeTick actions)
+TickNeedsResync(entry) == entry.prev /= podSnap /\ podSnap.xmin < minRetainedTxid
+TickRecovered(entry) ==
+  IF entry.prev = podSnap THEN entry.events
+  ELSE IF podSnap.xmin < minRetainedTxid THEN {}
+  ELSE { t \in SnapshotDiff(podSnap, entry.cur) : txState[t] = "committed" }
+TickForClient(entry) == { t \in TickRecovered(entry) : ~VisibleInSnapshot(t, clientSnap) }
+
 InitSnap == [xmin |-> 1, xmax |-> 1, xip |-> {}]
 
 Init ==
@@ -99,7 +118,7 @@ Init ==
   /\ clientSnap = InitSnap
   /\ clientDelivered = {}
   /\ clientDupCount = 0
-  /\ clientResynced = FALSE
+  /\ clientRefetched = {}
   /\ usedFallbackOrFailover = FALSE
 
 \* 1. Begin a write transaction and emit an invalidation row into sinval_outbox
@@ -112,7 +131,7 @@ BeginTxAndEmit ==
   /\ UNCHANGED <<
        minRetainedTxid, leaderSnap, persistedSnap, brokerLog, podSnap,
        clientConnected, clientCursorMode, clientSnap,
-       clientDelivered, clientDupCount, clientResynced, usedFallbackOrFailover
+       clientDelivered, clientDupCount, clientRefetched, usedFallbackOrFailover
      >>
 
 \* 2. Commit an active transaction (arbitrary commit order!)
@@ -122,7 +141,7 @@ CommitTx(t) ==
   /\ UNCHANGED <<
        nextTxid, outbox, minRetainedTxid, leaderSnap, persistedSnap, brokerLog, podSnap,
        clientConnected, clientCursorMode, clientSnap,
-       clientDelivered, clientDupCount, clientResynced, usedFallbackOrFailover
+       clientDelivered, clientDupCount, clientRefetched, usedFallbackOrFailover
      >>
 
 \* 3. Abort an active transaction (MVCC visibility hides aborted outbox rows)
@@ -133,7 +152,7 @@ AbortTx(t) ==
   /\ UNCHANGED <<
        nextTxid, minRetainedTxid, leaderSnap, persistedSnap, brokerLog, podSnap,
        clientConnected, clientCursorMode, clientSnap,
-       clientDelivered, clientDupCount, clientResynced, usedFallbackOrFailover
+       clientDelivered, clientDupCount, clientRefetched, usedFallbackOrFailover
      >>
 
 \* 4. Relay leader polls PostgreSQL via snapshot-diff and appends tick to broker
@@ -150,7 +169,7 @@ LeaderTick(persistNow) ==
   /\ UNCHANGED <<
        nextTxid, txState, outbox, minRetainedTxid, podSnap,
        clientConnected, clientCursorMode, clientSnap,
-       clientDelivered, clientDupCount, clientResynced, usedFallbackOrFailover
+       clientDelivered, clientDupCount, clientRefetched, usedFallbackOrFailover
      >>
 
 \* 5. Valkey MAXLEN ~ trims the head of brokerLog (simulating slow pod trim gap)
@@ -161,7 +180,7 @@ BrokerTrimHead ==
   /\ UNCHANGED <<
        nextTxid, txState, outbox, minRetainedTxid, leaderSnap, persistedSnap, podSnap,
        clientConnected, clientCursorMode, clientSnap,
-       clientDelivered, clientDupCount, clientResynced, usedFallbackOrFailover
+       clientDelivered, clientDupCount, clientRefetched, usedFallbackOrFailover
      >>
 
 \* 6. Pod consumes latest tick from broker (or heals gap from Postgres if prev /= podSnap)
@@ -170,37 +189,59 @@ BrokerTrimHead ==
 PodConsumeTick ==
   /\ Len(brokerLog) > 0
   /\ LET entry == Head(brokerLog)
-         gapDetected == (entry.prev /= podSnap)
          cur == entry.cur
-         recovered ==
-           IF ~gapDetected THEN entry.events
-           ELSE IF podSnap.xmin < minRetainedTxid THEN {}
-           ELSE { t \in SnapshotDiff(podSnap, cur) : txState[t] = "committed" }
-         needsResync == gapDetected /\ (podSnap.xmin < minRetainedTxid)
-         forClient == { t \in recovered : ~VisibleInSnapshot(t, clientSnap) }
+         needsResync == TickNeedsResync(entry)
+         forClient == TickForClient(entry)
          clientAlreadyCoversCur == SnapshotLeq(cur, clientSnap)
      IN
      /\ brokerLog' = Tail(brokerLog)
      /\ podSnap' = cur
      /\ IF clientConnected THEN
           IF needsResync THEN
-            /\ clientResynced' = TRUE
-            /\ IF ~clientAlreadyCoversCur THEN clientSnap' = cur ELSE UNCHANGED clientSnap
+            /\ IF ~clientAlreadyCoversCur
+                 THEN /\ clientSnap' = cur
+                      /\ clientRefetched' = clientRefetched \cup RefetchAt(cur)
+                 ELSE UNCHANGED <<clientSnap, clientRefetched>>
             /\ clientCursorMode' = "v1"
             /\ UNCHANGED <<clientDelivered, clientDupCount>>
           ELSE IF clientAlreadyCoversCur THEN
-            UNCHANGED <<clientDelivered, clientDupCount, clientSnap, clientCursorMode, clientResynced>>
+            UNCHANGED <<clientDelivered, clientDupCount, clientSnap, clientCursorMode, clientRefetched>>
           ELSE
             /\ clientDelivered' = clientDelivered \cup forClient
             /\ clientDupCount' = clientDupCount + Cardinality(clientDelivered \cap forClient)
             /\ clientSnap' = cur
             /\ clientCursorMode' = "v1"
-            /\ UNCHANGED clientResynced
+            /\ UNCHANGED clientRefetched
         ELSE
-          UNCHANGED <<clientDelivered, clientDupCount, clientSnap, clientCursorMode, clientResynced>>
+          UNCHANGED <<clientDelivered, clientDupCount, clientSnap, clientCursorMode, clientRefetched>>
      /\ UNCHANGED <<
           nextTxid, txState, outbox, minRetainedTxid, leaderSnap, persistedSnap,
           clientConnected, usedFallbackOrFailover
+        >>
+
+\* 6b. Same tick, but the client's connection drops after a strict prefix of its hint frames.
+\*     The last SSE id it received decides where its reconnect replays from:
+\*     "safe" frames carry the previous cursor until the last frame; "naive" frames carry cur.
+PodConsumeTickInterrupted ==
+  /\ Len(brokerLog) > 0
+  /\ clientConnected
+  /\ LET entry == Head(brokerLog)
+         cur == entry.cur
+         forClient == TickForClient(entry)
+     IN
+     /\ ~TickNeedsResync(entry)
+     /\ ~SnapshotLeq(cur, clientSnap)
+     /\ \E P \in StrictPrefixes(forClient) :
+          /\ clientDelivered' = clientDelivered \cup P
+          /\ clientDupCount' = clientDupCount + Cardinality(clientDelivered \cap P)
+          /\ clientSnap' = IF FrameRule = "naive" /\ P /= {} THEN cur ELSE clientSnap
+     /\ brokerLog' = Tail(brokerLog)
+     /\ podSnap' = cur
+     /\ clientConnected' = FALSE
+     /\ clientCursorMode' = "v1"
+     /\ usedFallbackOrFailover' = TRUE
+     /\ UNCHANGED <<
+          nextTxid, txState, outbox, minRetainedTxid, leaderSnap, persistedSnap, clientRefetched
         >>
 
 \* 7. Client disconnects (optionally storing v1x xmin-only cursor under xip overflow)
@@ -212,7 +253,7 @@ ClientDisconnect(useV1x) ==
   /\ usedFallbackOrFailover' = usedFallbackOrFailover \/ useV1x
   /\ UNCHANGED <<
        nextTxid, txState, outbox, minRetainedTxid, leaderSnap, persistedSnap,
-       brokerLog, podSnap, clientSnap, clientDelivered, clientDupCount, clientResynced
+       brokerLog, podSnap, clientSnap, clientDelivered, clientDupCount, clientRefetched
      >>
 
 \* 8. Client reconnects and replays from Postgres (exact v1 or compact v1x, or resync_required)
@@ -223,7 +264,7 @@ ClientReconnect ==
      /\ clientSnap' = cur
      /\ clientCursorMode' = "v1"
      /\ IF clientSnap.xmin < minRetainedTxid THEN
-          /\ clientResynced' = TRUE
+          /\ clientRefetched' = clientRefetched \cup RefetchAt(cur)
           /\ UNCHANGED <<clientDelivered, clientDupCount>>
         ELSE
           LET replayed ==
@@ -233,7 +274,7 @@ ClientReconnect ==
           IN
           /\ clientDelivered' = clientDelivered \cup replayed
           /\ clientDupCount' = clientDupCount + Cardinality(clientDelivered \cap replayed)
-          /\ UNCHANGED clientResynced
+          /\ UNCHANGED clientRefetched
      /\ UNCHANGED <<
           nextTxid, txState, outbox, minRetainedTxid, leaderSnap, persistedSnap,
           brokerLog, podSnap, usedFallbackOrFailover
@@ -251,7 +292,7 @@ DropOldPartition(hi) ==
   /\ UNCHANGED <<
        nextTxid, txState, leaderSnap, persistedSnap, brokerLog, podSnap,
        clientConnected, clientCursorMode, clientSnap,
-       clientDelivered, clientDupCount, clientResynced, usedFallbackOrFailover
+       clientDelivered, clientDupCount, clientRefetched, usedFallbackOrFailover
      >>
 
 \* 10. Leader crash & failover: new leader restarts from persistedSnap
@@ -262,7 +303,7 @@ LeaderFailover ==
   /\ UNCHANGED <<
        nextTxid, txState, outbox, minRetainedTxid, persistedSnap, brokerLog, podSnap,
        clientConnected, clientCursorMode, clientSnap,
-       clientDelivered, clientDupCount, clientResynced
+       clientDelivered, clientDupCount, clientRefetched
      >>
 
 Next ==
@@ -273,6 +314,7 @@ Next ==
   \/ LeaderTick(FALSE)
   \/ BrokerTrimHead
   \/ PodConsumeTick
+  \/ PodConsumeTickInterrupted
   \/ ClientDisconnect(FALSE)
   \/ ClientDisconnect(TRUE)
   \/ ClientReconnect
@@ -281,16 +323,20 @@ Next ==
 
 Spec == Init /\ [][Next]_vars
 
+\* Bounds the otherwise infinite state space (brokerLog grows via LeaderTick, the dup counter via
+\* replays). Used as CONSTRAINT in sinval.cfg.
+StateConstraint == Len(brokerLog) <= 3 /\ clientDupCount <= 2
+
 -----------------------------------------------------------------------------
 \* INVARIANTS CHECKED BY TLC
 
-\* Safety 1: No committed row visible in the client's acknowledged snapshot
-\* was ever skipped (unless the client received a resync_required reset).
+\* Safety 1: Every committed row visible in the client's acknowledged snapshot was either
+\* delivered as a hint or covered by a resync refetch. Checked in every state, including
+\* after a resync (it is never vacuously true).
 NoSkippedCommittedEvent ==
-  clientResynced \/
   \A t \in Txids :
     (txState[t] = "committed" /\ VisibleInSnapshot(t, clientSnap))
-      => (t \in clientDelivered)
+      => (t \in clientDelivered \cup clientRefetched)
 
 \* Safety 2: No active transaction ever has a txid below minRetainedTxid
 \* (proves DETACH CONCURRENTLY never drops a partition an open tx can write to).
