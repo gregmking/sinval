@@ -1,0 +1,145 @@
+{
+  "environment": {
+    "label": "github-ubuntu-latest",
+    "date": "2026-12-02T21:31:13.600Z",
+    "node": "v22.23.5",
+    "platform": "linux x64",
+    "cpus": "4 x Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz",
+    "memoryGiB": 16,
+    "postgres": "17.12",
+    "postgresSource": "external",
+    "redis": "external"
+  },
+  "wakeup": {
+    "poll": {
+      "idleQueriesPerSecond": 4,
+      "sparse": {
+        "latencyMs": {
+          "n": 400,
+          "p50": 31.9,
+          "p95": 58.3,
+          "p99": 60.5,
+          "max": 60.6,
+          "mean": 32.7
+        },
+        "committedPerSecond": 10,
+        "lost": 0
+      },
+      "busy": {
+        "latencyMs": {
+          "n": 8000,
+          "p50": 22.7,
+          "p95": 39.2,
+          "p99": 47.1,
+          "max": 51.6,
+          "mean": 22.9
+        },
+        "committedPerSecond": 3565,
+        "lost": 0
+      }
+    },
+    "notify": {
+      "idleQueriesPerSecond": 4,
+      "sparse": {
+        "latencyMs": {
+          "n": 400,
+          "p50": 2.5,
+          "p95": 3.2,
+          "p99": 4.1,
+          "max": 4.3,
+          "mean": 2.6
+        },
+        "committedPerSecond": 10,
+        "lost": 0
+      },
+      "busy": {
+        "latencyMs": {
+          "n": 8000,
+          "p50": 7,
+          "p95": 10.9,
+          "p99": 14.2,
+          "max": 18,
+          "mean": 7.2
+        },
+        "committedPerSecond": 2733,
+        "lost": 0
+      }
+    }
+  },
+  "fanout": {
+    "single": {
+      "sparse": {
+        "latencyMs": {
+          "n": 400,
+          "p50": 32.9,
+          "p95": 58.7,
+          "p99": 60.1,
+          "max": 60.4,
+          "mean": 32.3
+        },
+        "committedPerSecond": 10,
+        "lost": 0
+      },
+      "busy": {
+        "latencyMs": {
+          "n": 8000,
+          "p50": 21.3,
+          "p95": 38.9,
+          "p99": 43.2,
+          "max": 63,
+          "mean": 22.1
+        },
+        "committedPerSecond": 4816,
+        "lost": 0
+      }
+    },
+    "redis": {
+      "idleEntriesPerSecond": 0.2,
+      "sparse": {
+        "latencyMs": {
+          "n": 400,
+          "p50": 32.5,
+          "p95": 57.7,
+          "p99": 61.2,
+          "max": 61.4,
+          "mean": 32.2
+        },
+        "committedPerSecond": 10,
+        "lost": 0
+      },
+      "busy": {
+        "latencyMs": {
+          "n": 8000,
+          "p50": 21.7,
+          "p95": 39.1,
+          "p99": 41.4,
+          "max": 44.2,
+          "mean": 22.5
+        },
+        "committedPerSecond": 4594,
+        "lost": 0
+      }
+    }
+  },
+  "retention": {
+    "rows": 60000,
+    "transactions": 1500,
+    "txidSpan": 200,
+    "partitioned": {
+      "partitionsBefore": 56,
+      "partitionsDropped": 16,
+      "bytesBefore": 13721600,
+      "bytesAfter": 1302528,
+      "pruneMs": 87
+    },
+    "plainDelete": {
+      "rowsDeleted": 60000,
+      "bytesBefore": 9773056,
+      "bytesAfterDelete": 9773056,
+      "deadTuplesAfterDelete": 60000,
+      "deleteMs": 34,
+      "vacuumMs": 8,
+      "bytesAfterVacuum": 4177920
+    }
+  }
+}

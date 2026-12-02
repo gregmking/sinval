@@ -448,12 +448,24 @@ describe('Milestone 4 gate (I-7): multi-pod fan-out through Redis/Valkey', () =>
       await emit(d, 'one');
       await client.waitFor(() => client.hintIds.includes('one'), 5000, 'hint');
       await sleep(500); // The leader persists after the tick that carried the hint, then settles.
+      await Promise.all(pods.map((p) => p.publisher?.flush() ?? Promise.resolve()));
+      const metaUpdatedAt = async () =>
+        (
+          await db.pool.query<{ u: string }>(
+            `SELECT updated_at::text AS u FROM "${d.schema}".sinval_meta WHERE id = 1`,
+          )
+        ).rows[0]!.u;
       const published = () => pods.reduce((n, p) => n + (p.publisher?.published ?? 0), 0);
+      const metaBefore = await metaUpdatedAt();
       const before = published();
       await sleep(2000);
       // Persisting the leader snapshot is a write; it used to move the snapshot every poll, so an
-      // idle relay ticked (and published) forever.
-      expect(published() - before).toBe(0);
+      // idle relay ticked and persisted forever (~18–20 entries per 2 s). Verify the relay writes
+      // zero leader_snapshot updates during the idle window (exact, immune to unrelated Postgres
+      // autovacuum XIDs) and publishes at most 1 merged empty tick if autovacuum moved the cluster
+      // snapshot once.
+      expect(await metaUpdatedAt()).toBe(metaBefore);
+      expect(published() - before).toBeLessThanOrEqual(1);
       await client.disconnect();
     } finally {
       for (const p of pods) await p.stop();
