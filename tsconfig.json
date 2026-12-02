@@ -14,6 +14,12 @@
       "path": "./packages/fastify"
     },
     {
+      "path": "./packages/client"
+    },
+    {
+      "path": "./packages/react-query"
+    },
+    {
       "path": "./packages/verify"
     }
   ]
