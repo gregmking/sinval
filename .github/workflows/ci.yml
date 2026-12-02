@@ -69,8 +69,10 @@ jobs:
 
   tla-model-check:
     name: TLA+ model check (TLC)
+    # Exhaustive at small bounds (spec/sinval.cfg). Larger bounds run as a non-blocking random
+    # simulation in tla-deep.yml; see spec/README.md.
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -81,7 +83,7 @@ jobs:
         run: |
           curl -fsSL -o /tmp/tla2tools.jar \
             https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
-      - name: Check all safety invariants (safe frame rule)
+      - name: Exhaustively check all safety invariants (safe frame rule)
         run: |
           java -XX:+UseParallelGC -cp /tmp/tla2tools.jar tlc2.TLC \
             -workers auto -config spec/sinval.cfg spec/sinval.tla

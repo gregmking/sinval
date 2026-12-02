@@ -1,0 +1,57 @@
+name: TLA+ deep simulation
+
+# Larger-bound model check that cannot be enumerated exhaustively (spec/sinval-deep.cfg).
+# TLC's simulation mode samples long random behaviors for a fixed time budget instead. Not
+# exhaustive and not required for merging; it looks for deeper counterexamples. See spec/README.md.
+
+on:
+  schedule:
+    - cron: '17 4 * * *' # Daily at 04:17 UTC.
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: Simulation time budget in minutes
+        required: false
+        default: '20'
+
+permissions:
+  contents: read
+
+jobs:
+  simulate:
+    name: TLC random simulation (MaxTxid = 4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Download tla2tools.jar
+        run: |
+          curl -fsSL -o /tmp/tla2tools.jar \
+            https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+      - name: Simulate within the time budget
+        env:
+          MINUTES: ${{ inputs.minutes || '20' }}
+        run: |
+          set +e
+          # Simulation runs until it finds a violation or is stopped; `timeout` exiting with 124
+          # means the whole budget passed without a violation.
+          timeout --signal=INT "${MINUTES}m" \
+            java -XX:+UseParallelGC -cp /tmp/tla2tools.jar tlc2.TLC \
+              -simulate -depth 100 -workers auto \
+              -config spec/sinval-deep.cfg spec/sinval.tla > /tmp/sim.log 2>&1
+          status=$?
+          set -e
+          tail -60 /tmp/sim.log
+          if grep -qE "^Error:|is violated" /tmp/sim.log; then
+            echo "::error::TLC simulation found a violation; the trace is in the log above."
+            exit 1
+          fi
+          if [ "$status" -ne 0 ] && [ "$status" -ne 124 ] && [ "$status" -ne 130 ]; then
+            echo "::error::TLC exited with status $status."
+            exit 1
+          fi
+          echo "No violation in ${MINUTES} minutes of random simulation."

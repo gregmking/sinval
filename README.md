@@ -13,8 +13,9 @@ logical replication slots.
 Milestone 1 is in progress:
 
 - TLA+ specification of the snapshot-diff cursor, per-frame cursor rule, reconnect,
-  partition-retention, and failover protocol (`spec/sinval.tla`), model-checked with TLC in CI
-  within a bounded state space, plus an executable fast-check mirror.
+  partition-retention, and failover protocol (`spec/sinval.tla`). TLC checks it exhaustively at
+  small bounds on every PR and by nightly random simulation at larger bounds; an executable
+  fast-check mirror runs with the unit tests.
 - `@sinval/core`: typed contract DSL (any synchronous [Standard Schema](https://standardschema.dev)
   validator: Zod, Valibot, ArkType, ...), contentless hint validation, `pg_snapshot` cursor codec
   (`v1` exact snapshot + `v1x` bounded fallback), SSE framing with the per-frame cursor rule.
@@ -32,14 +33,16 @@ Milestone 1 is in progress:
   resume cursors losing events on the same workloads.
 
 Tests demonstrate these properties on the schedules they run; they are not a proof. The TLA+ model
-is checked exhaustively only within its bounds.
+is checked exhaustively only within its small bounds (3 transactions); larger bounds are sampled,
+not exhausted. [spec/README.md](spec/README.md) lists exactly what each check covers.
 
 ## Documentation
 
 - **Design records:** [ADR-001](docs/adr/001-contentless-invalidation-first.md),
   [ADR-002](docs/adr/002-snapshot-diff-outbox-and-wakeups.md),
   [ADR-003](docs/adr/003-xid8-partitioning-and-retention.md).
-- **Formal model:** [spec/sinval.tla](spec/sinval.tla) and [spec/sinval.cfg](spec/sinval.cfg).
+- **Formal model:** [spec/README.md](spec/README.md) (what is checked and how thoroughly) and
+  [spec/sinval.tla](spec/sinval.tla).
 - **Security:** [SECURITY.md](SECURITY.md).
 
 ## Development

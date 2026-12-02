@@ -89,7 +89,8 @@ naive alternative, `cur` on every frame, silently loses the rest of the tick.
 `hintFramesForPage` in `@sinval/core` implements the rule. The relay's `onTick` pages carry
 `final`, and a consumer must not advance a cursor to `curSnapshot` before the final page. The
 TLA+ spec (`PodConsumeTickInterrupted`, `FrameRule`) and its fast-check mirror model the drop;
-CI checks the safe rule and requires TLC to find the loss under the naive rule.
+CI checks the safe rule exhaustively at small bounds and requires TLC to find the loss under the
+naive rule (`spec/README.md` lists the bounds).
 
 ### 5. Retention Re-Check on Replay
 

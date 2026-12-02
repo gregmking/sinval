@@ -7,19 +7,22 @@
  *
  * Mirrored by packages/verify/src/history-checker.ts (fast-check); keep both in sync.
  *
- * Run with TLC:
+ * Run with TLC (see spec/README.md for what each config covers):
  *   java -cp tla2tools.jar tlc2.TLC -config spec/sinval.cfg spec/sinval.tla
  *)
 EXTENDS Naturals, FiniteSets, Sequences
 
 CONSTANTS
-  MaxTxid,          \* Upper bound on allocated xid8 values in finite model check (e.g. 5)
+  MaxTxid,          \* Upper bound on allocated xid8 values (3 for exhaustive CI, 4 for simulation)
   PartSpan,         \* xid8 width per partition (e.g. 2)
   AllowFallback,    \* TRUE to explore v1x xmin-only cursor fallback
   AllowFailover,    \* TRUE to explore leader crash + Valkey trim-gap replay
-  FrameRule         \* "safe" (prev id until the tick's last frame) or "naive" (cur on every frame)
+  FrameRule,        \* "safe" (prev id until the tick's last frame) or "naive" (cur on every frame)
+  MaxBrokerLog,     \* StateConstraint: maximum queued broker ticks explored
+  MaxDupCount       \* StateConstraint: maximum duplicate deliveries explored
 
 ASSUME FrameRule \in {"safe", "naive"}
+ASSUME MaxBrokerLog \in Nat /\ MaxDupCount \in Nat
 
 Txids == 1..MaxTxid
 PartBounds == { p * PartSpan + 1 : p \in 0..((MaxTxid \div PartSpan) + 1) }
@@ -325,9 +328,9 @@ Next ==
 
 Spec == Init /\ [][Next]_vars
 
-\* Bounds the otherwise infinite state space (brokerLog grows via LeaderTick, the dup counter via
-\* replays). Used as CONSTRAINT in sinval.cfg.
-StateConstraint == Len(brokerLog) <= 3 /\ clientDupCount <= 2
+\* Bounds the state space explored by TLC (brokerLog grows via LeaderTick, the dup counter via
+\* replays). States beyond it are not expanded. Used as CONSTRAINT in every config.
+StateConstraint == Len(brokerLog) <= MaxBrokerLog /\ clientDupCount <= MaxDupCount
 
 -----------------------------------------------------------------------------
 \* INVARIANTS CHECKED BY TLC
