@@ -203,6 +203,25 @@ describe('SinvalHub live delivery', () => {
     h.close();
   });
 
+  it('a tick that starts past the cursor resyncs instead of skipping the gap', async () => {
+    const { h, events } = hub();
+    const a = await live(h, 't', 'p', [WS1]);
+    h.onTick(page('100:100:', '110:110:', [row(101, 't', WS1, 'x1')]));
+    // Contiguous and overlapping ticks are fine; this one leaves (110, 150] undelivered.
+    h.onTick(page('105:105:', '115:115:', [row(112, 't', WS1, 'x2')]));
+    expect(a.sink.frames.some((f) => f.kind === 'resync_required')).toBe(false);
+    h.onTick(page('150:150:', '160:160:', [row(155, 't', WS1, 'x3')]));
+    const resyncs = a.sink.frames.filter((f) => f.kind === 'resync_required');
+    expect(resyncs).toHaveLength(1);
+    expect(resyncs[0]).toMatchObject({ reason: 'broker_gap', scopes: [WS1] });
+    expect(resyncs[0]!.id).toMatch(/^v1:150:150:/);
+    // The tick itself is still delivered after the resync, and moves the cursor on.
+    expect(a.sink.hintIds).toEqual(['x1', 'x2', 'x3']);
+    expect(a.sink.frames.at(-1)!.id).toMatch(/^v1:160:160:/);
+    expect(events.filter((e) => e.type === 'resync_sent')).toHaveLength(1);
+    h.close();
+  });
+
   it('forwards a relay resync_required once, with the subscription scopes', async () => {
     const { h } = hub();
     const a = await live(h, 't', 'p', [WS1, WS2]);

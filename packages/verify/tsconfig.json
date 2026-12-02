@@ -24,6 +24,9 @@
     },
     {
       "path": "../react-query"
+    },
+    {
+      "path": "../broker-redis"
     }
   ]
 }

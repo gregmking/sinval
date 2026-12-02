@@ -167,8 +167,9 @@ const DEFAULTS = {
  * retention), applies `sinval.revoked` control events before any hint of the same tick, and
  * evicts slow consumers instead of buffering without bound.
  *
- * One hub serves the connections of one process and needs every relay tick. Until the broker
- * fan-out lands (Milestone 4), run the relay in the same process as the hub.
+ * One hub serves the connections of one process and needs every relay tick, contiguously. In one
+ * process, feed it the relay directly; across pods, feed each pod's hub from
+ * `SinvalRedisSubscriber` (`@sinval/broker-redis`, ADR-006).
  */
 export class SinvalHub {
   private readonly executor: QueryExecutor;
@@ -479,6 +480,14 @@ export class SinvalHub {
    * and only the last frame of the final page carries the tick's `cur`.
    */
   private deliverPage(tick: Extract<SinvalTick, { kind: 'page' }>, only: Subscriber | null): void {
+    // Ticks must arrive contiguously: each starts at or before what a subscriber already has. One
+    // that starts past it means rows in between were never delivered (a broken broker feed): say
+    // so with a resync rather than move the cursor over them.
+    for (const sub of only !== null ? [only] : this.subscribers) {
+      if (sub.state === 'live' && !isSnapshotLeq(tick.prevSnapshot, sub.covered!)) {
+        this.deliverResync(sub, tick.prevSnapshot, 'broker_gap');
+      }
+    }
     const perSub = new Map<Subscriber, SinvalOutboxRow[]>();
     for (const row of tick.rows) {
       if (isControlEventType(row.eventType)) {
@@ -529,9 +538,15 @@ export class SinvalHub {
     }
   }
 
-  /** The relay itself fell behind retention: rows may be missing for every subscriber. */
-  private deliverResync(sub: Subscriber, cur: PgSnapshot): void {
-    const reason = 'retention_expired';
+  /**
+   * Rows up to `cur` may be missing for this subscriber: the relay fell behind retention
+   * (`retention_expired`), or the tick feed skipped a range (`broker_gap`).
+   */
+  private deliverResync(
+    sub: Subscriber,
+    cur: PgSnapshot,
+    reason: 'retention_expired' | 'broker_gap' = 'retention_expired',
+  ): void {
     if (isSnapshotLeq(cur, sub.covered!)) {
       return;
     }

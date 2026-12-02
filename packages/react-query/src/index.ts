@@ -15,4 +15,11 @@ export {
   type CutoverPhase,
   type CutoverState,
 } from './cutover.js';
+export {
+  createContractHelpers,
+  type ContractScopeTuple,
+  type SinvalContractHelpers,
+  type TypedCutoverInput,
+  type TypedSinvalMetaInput,
+} from './contract-helpers.js';
 export { SinvalProvider, useSinvalBridge, useSinvalCutover, useSinvalStatus } from './react.js';

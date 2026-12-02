@@ -10,3 +10,4 @@ tmp/
 .DS_Store
 Thumbs.db
 !.env.example
+benchmarks/results/local.json

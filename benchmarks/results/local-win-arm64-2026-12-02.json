@@ -1,0 +1,145 @@
+{
+  "environment": {
+    "label": "local",
+    "date": "2026-12-02T21:06:37.869Z",
+    "node": "v26.13.1",
+    "platform": "win32 arm64",
+    "cpus": "12 x Snapdragon(R) X2 Elite - X2E84100 - Qualcomm Oryon(TM) CPU",
+    "memoryGiB": 32,
+    "postgres": "17.12",
+    "postgresSource": "embedded",
+    "redis": "stand-in"
+  },
+  "wakeup": {
+    "poll": {
+      "idleQueriesPerSecond": 3.8,
+      "sparse": {
+        "latencyMs": {
+          "n": 400,
+          "p50": 47.4,
+          "p95": 70.9,
+          "p99": 85.4,
+          "max": 85.6,
+          "mean": 44
+        },
+        "committedPerSecond": 9,
+        "lost": 0
+      },
+      "busy": {
+        "latencyMs": {
+          "n": 8000,
+          "p50": 19.2,
+          "p95": 41.5,
+          "p99": 52.4,
+          "max": 55.2,
+          "mean": 21
+        },
+        "committedPerSecond": 7719,
+        "lost": 0
+      }
+    },
+    "notify": {
+      "idleQueriesPerSecond": 3.8,
+      "sparse": {
+        "latencyMs": {
+          "n": 400,
+          "p50": 4.6,
+          "p95": 6.7,
+          "p99": 7.6,
+          "max": 8.2,
+          "mean": 4.4
+        },
+        "committedPerSecond": 8,
+        "lost": 0
+      },
+      "busy": {
+        "latencyMs": {
+          "n": 8000,
+          "p50": 2.8,
+          "p95": 4.3,
+          "p99": 6.5,
+          "max": 29.1,
+          "mean": 2.9
+        },
+        "committedPerSecond": 5470,
+        "lost": 0
+      }
+    }
+  },
+  "fanout": {
+    "single": {
+      "sparse": {
+        "latencyMs": {
+          "n": 400,
+          "p50": 42.9,
+          "p95": 66.2,
+          "p99": 69.9,
+          "max": 70,
+          "mean": 43.5
+        },
+        "committedPerSecond": 9,
+        "lost": 0
+      },
+      "busy": {
+        "latencyMs": {
+          "n": 8000,
+          "p50": 17.6,
+          "p95": 32.4,
+          "p99": 37.3,
+          "max": 39.1,
+          "mean": 18.2
+        },
+        "committedPerSecond": 7892,
+        "lost": 0
+      }
+    },
+    "redis": {
+      "idleEntriesPerSecond": 0.2,
+      "sparse": {
+        "latencyMs": {
+          "n": 400,
+          "p50": 39.5,
+          "p95": 69.3,
+          "p99": 245.9,
+          "max": 246.2,
+          "mean": 39.3
+        },
+        "committedPerSecond": 9,
+        "lost": 0
+      },
+      "busy": {
+        "latencyMs": {
+          "n": 8000,
+          "p50": 21.5,
+          "p95": 39.6,
+          "p99": 47.8,
+          "max": 49.6,
+          "mean": 22.5
+        },
+        "committedPerSecond": 7915,
+        "lost": 0
+      }
+    }
+  },
+  "retention": {
+    "rows": 60000,
+    "transactions": 1500,
+    "txidSpan": 200,
+    "partitioned": {
+      "partitionsBefore": 56,
+      "partitionsDropped": 16,
+      "bytesBefore": 13713408,
+      "bytesAfter": 1212416,
+      "pruneMs": 176
+    },
+    "plainDelete": {
+      "rowsDeleted": 60000,
+      "bytesBefore": 9773056,
+      "bytesAfterDelete": 9773056,
+      "deadTuplesAfterDelete": 60000,
+      "deleteMs": 25,
+      "vacuumMs": 79,
+      "bytesAfterVacuum": 4177920
+    }
+  }
+}

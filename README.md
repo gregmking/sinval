@@ -10,15 +10,41 @@ logical replication slots.
 
 ## Status
 
-Milestone 3 (browser client and TanStack Query) builds on Milestones 1 and 2:
+Milestone 4 (multi-pod fan-out and benchmarks) builds on Milestones 1 to 3:
+
+- `@sinval/broker-redis`: the relay leader publishes its ticks to a Redis/Valkey stream
+  (`SinvalRedisPublisher`, `XADD MAXLEN ~`), and every pod reads the whole stream with its own
+  `XREAD` (`SinvalRedisSubscriber`), never a consumer group. Redis is a fast path, not the source
+  of truth: a pod checks that ticks arrive contiguously and reads anything missing (trimmed
+  entries, a leader that died mid-tick, a vanished stream, a corrupt entry) from the PostgreSQL
+  outbox ([ADR-006](docs/adr/006-redis-valkey-stream-fanout.md)). Works with `ioredis` as is;
+  any client with a `call(command, ...args)` fits.
+- `SinvalHub` now refuses a broken tick feed: a tick that starts past what a connection has gets
+  `resync_required` (`broker_gap`) instead of a silent skip.
+- An idle relay now stays idle: it used to tick (and publish) forever, because persisting its
+  snapshot is itself a write (found by the benchmarks; `idlePersistMs`).
+- Milestone 4 gate (I-7, `packages/verify/src/fanout.integration.test.ts`, real PostgreSQL and
+  Redis 7 / Valkey 8 in CI): every pod delivers every hint exactly once; an idle deployment
+  writes nothing; an `XREADGROUP` negative control loses hints on both pods; leader failover
+  mid-storm, a whole pod dying (clients resume on another pod), a trimmed stream, retention loss,
+  Redis connections cut under every pod, revocation on a non-leader pod, and an agent run whose
+  tool-call writes reach viewers on either pod before the cutover hands off. A property test
+  drives the subscriber through random trims, partial ticks, failovers, duplicate, zombie and
+  corrupt entries, and Redis errors.
+- Benchmarks (`pnpm bench`, [benchmarks/v1-results.md](benchmarks/v1-results.md), methodology in
+  [ADR-008](docs/adr/008-falsifiable-verification-and-benchmarks.md)): poll vs notify latency and
+  idle cost, one process vs two pods through Redis, and partition retention vs `DELETE`.
+
+Milestone 3 (browser client and TanStack Query):
 
 - `@sinval/client`: `SinvalEventSource`, a fetch-based SSE client (any auth header, refresh on 401,
   stop on 403, decorrelated-jitter reconnects, heartbeat watchdog, pause while the page is hidden
   and catch up when it is visible), plus `InvalidationCoalescer` and `EpochFence`.
-- `@sinval/react-query`: `SinvalQueryBridge` routes hints to queries by `meta`, coalesces bursts
-  and jitters refetches per client, resets revoked scopes, and fences `queryFn` results and
-  `setQueryData` by epoch; `useSinvalCutover` hands a live AI stream over to the committed rows
-  without a stale or blank frame ([ADR-005](docs/adr/005-tanstack-query-coalescing-jitter-and-epoch-fencing.md),
+- `@sinval/react-query`: `SinvalQueryBridge` routes hints to queries by `meta` (`sinvalMeta` or
+  contract-checked `createContractHelpers(contract)`), coalesces bursts and jitters refetches per
+  client, resets revoked scopes, and fences `queryFn` results and `setQueryData` by epoch;
+  `useSinvalCutover` hands a live AI stream over to the committed rows without a stale or blank
+  frame ([ADR-005](docs/adr/005-tanstack-query-coalescing-jitter-and-epoch-fencing.md),
   [ADR-007](docs/adr/007-stream-to-db-cutover.md)).
 - Epochs: `readSinvalEpoch(tx)` (`@sinval/pg`) gives a response's exact PostgreSQL snapshot,
   including the writer's own transaction, under `REPEATABLE READ`; `setSinvalEpoch`
@@ -31,11 +57,13 @@ Milestone 3 (browser client and TanStack Query) builds on Milestones 1 and 2:
 
 Milestone 2 (SSE delivery):
 
-- `@sinval/server`: `SinvalHub`, a framework-agnostic SSE hub. It runs one stream per connection
-  over many scopes, filters by tenant and scope on write (live and replay), authorizes all-or-nothing
-  on connect, revokes instantly via `sinval.revoked` control events (`emitRevocation`), replays
-  `Last-Event-ID` with `resync_required` past retention, and evicts slow or backlogged consumers
-  instead of buffering without bound ([ADR-004](docs/adr/004-sse-hub-isolation-revocation-and-backpressure.md)).
+- `@sinval/server`: `SinvalHub` (a framework-agnostic SSE hub) and `createSinvalHandler` (a
+  Web-Standard `Request`/`Response` SSE handler for Hono, Next.js Route Handlers, Bun, and Node
+  22+). It runs one stream per connection over many scopes, filters by tenant and scope on write
+  (live and replay), authorizes all-or-nothing on connect, revokes within one relay tick via
+  `sinval.revoked` control events (`emitRevocation`), replays `Last-Event-ID` with
+  `resync_required` past retention, and evicts slow or backlogged consumers instead of buffering
+  without bound ([ADR-004](docs/adr/004-sse-hub-isolation-revocation-and-backpressure.md)).
 - `@sinval/fastify`: Fastify 5 route that serves a hub (401/400/403, keeps CORS headers,
   `Last-Event-ID` header or `lastEventId` query).
 - Milestone 2 gate (`packages/verify/src/hub.integration.test.ts`, real PostgreSQL and Fastify over
@@ -77,7 +105,10 @@ not exhausted. [spec/README.md](spec/README.md) lists exactly what each check co
   [ADR-003](docs/adr/003-xid8-partitioning-and-retention.md),
   [ADR-004](docs/adr/004-sse-hub-isolation-revocation-and-backpressure.md),
   [ADR-005](docs/adr/005-tanstack-query-coalescing-jitter-and-epoch-fencing.md),
-  [ADR-007](docs/adr/007-stream-to-db-cutover.md) (ADR-006 is reserved for Milestone 4 fan-out).
+  [ADR-006](docs/adr/006-redis-valkey-stream-fanout.md),
+  [ADR-007](docs/adr/007-stream-to-db-cutover.md),
+  [ADR-008](docs/adr/008-falsifiable-verification-and-benchmarks.md).
+- **Benchmarks:** [benchmarks/v1-results.md](benchmarks/v1-results.md).
 - **Formal model:** [spec/README.md](spec/README.md) (what is checked and how thoroughly) and
   [spec/sinval.tla](spec/sinval.tla).
 - **Security:** [SECURITY.md](SECURITY.md).
@@ -93,9 +124,13 @@ pnpm format:check
 pnpm test:unit
 pnpm test:integration   # uses SINVAL_TEST_DATABASE_URL if set, or spins up embedded-postgres locally
 pnpm test:coverage      # unit + integration with coverage thresholds (what CI enforces)
+pnpm bench              # benchmarks; writes benchmarks/results/<SINVAL_BENCH_LABEL or local>.json
 ```
 
-Requires Node.js 22+ and, for the integration suite, PostgreSQL 14+.
+Requires Node.js 22+ and, for the integration suite, PostgreSQL 14+. The fan-out tests use
+`SINVAL_TEST_REDIS_URL` (Redis 7+ or Valkey 8+; `docker compose up` starts both PostgreSQL and
+Valkey); without it they run against an in-process stand-in that speaks enough of the Redis
+protocol for streams.
 
 Without `SINVAL_TEST_DATABASE_URL`, the suite starts a throwaway PostgreSQL 17 from the
 `embedded-postgres` binaries. `embedded-postgres` ships no Windows-on-ARM build, so on win32/arm64
