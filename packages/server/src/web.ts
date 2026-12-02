@@ -1,11 +1,6 @@
 import { SINVAL_EPOCH_HEADER, SinvalCursorError } from '@sinval/core';
 import { SinvalAuthorizationError, SinvalRequestError } from './errors.js';
-import {
-  type SinvalConnection,
-  type SinvalHub,
-  type SinvalPrincipal,
-  type SinvalSink,
-} from './hub.js';
+import type { SinvalConnection, SinvalHub, SinvalPrincipal, SinvalSink } from './hub.js';
 
 export type SinvalHeadersInit = NonNullable<ConstructorParameters<typeof Headers>[0]>;
 

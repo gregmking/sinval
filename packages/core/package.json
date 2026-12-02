@@ -1,17 +1,47 @@
 {
   "name": "@sinval/core",
   "version": "0.1.0",
-  "private": true,
+  "description": "Wire protocol, epochs, contracts and snapshot types for sinval (no runtime dependencies).",
+  "keywords": [
+    "postgresql",
+    "postgres",
+    "cache-invalidation",
+    "invalidation",
+    "server-sent-events",
+    "sse",
+    "realtime"
+  ],
+  "homepage": "https://github.com/gregmking/sinval/tree/main/packages/core#readme",
+  "bugs": {
+    "url": "https://github.com/gregmking/sinval/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gregmking/sinval.git",
+    "directory": "packages/core"
+  },
+  "license": "MIT",
+  "author": "Greg King",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.test.tsx"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "tsc -b"
   },

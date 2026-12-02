@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { type AddressInfo } from 'node:net';
+import type { AddressInfo } from 'node:net';
 import { getRequestListener } from '@hono/node-server';
 import Fastify from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -23,7 +23,7 @@ import {
   type SinvalHubEvent,
   type SinvalSink,
 } from '@sinval/server';
-import { type Client } from 'pg';
+import type { Client } from 'pg';
 import { seededRandom } from './reference-subscriber.js';
 import { SseTestClient } from './sse-client.js';
 import { startTestPostgres, type TestPostgresHarness } from './test-db.js';

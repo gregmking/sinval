@@ -7,7 +7,7 @@ import {
   type PgSnapshot,
   type SinvalOutboxRow,
 } from '@sinval/core';
-import { type SinvalTick } from '@sinval/pg';
+import type { SinvalTick } from '@sinval/pg';
 import { decodeStreamStep, encodeStreamStep } from './codec.js';
 import { SinvalRedisPublisher } from './publisher.js';
 import { parseXread, type SinvalRedisBlockingClient } from './redis.js';

@@ -1,5 +1,5 @@
 import { snapshotsEqual, type PgSnapshot } from '@sinval/core';
-import { type SinvalTick } from '@sinval/pg';
+import type { SinvalTick } from '@sinval/pg';
 import { encodeStreamStep } from './codec.js';
 import { DEFAULT_STREAM_KEY, type SinvalRedisClient } from './redis.js';
 

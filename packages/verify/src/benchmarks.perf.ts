@@ -28,7 +28,7 @@ import {
   type SinvalWakeupMode,
 } from '@sinval/pg';
 import { SinvalHub } from '@sinval/server';
-import { type Client } from 'pg';
+import type { Client } from 'pg';
 import { SseTestClient } from './sse-client.js';
 import { startTestPostgres, type TestPostgresHarness } from './test-db.js';
 import { startTestRedis, type TestRedis } from './test-redis.js';

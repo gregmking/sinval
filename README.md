@@ -8,6 +8,29 @@ Events. Clients always read actual rows through your existing HTTP APIs and Post
 `FORCE ROW LEVEL SECURITY`—no local-first client database, no duplicated authorization rules, and no
 logical replication slots.
 
+## Install
+
+```bash
+# server
+npm install @sinval/core @sinval/pg @sinval/server @sinval/fastify pg fastify
+# browser
+npm install @sinval/core @sinval/client @sinval/react-query @tanstack/react-query
+```
+
+The [quick start](docs/quickstart.md) builds a live task list in about five minutes.
+
+| Package                                         | What it does                                                                |
+| :---------------------------------------------- | :-------------------------------------------------------------------------- |
+| [`@sinval/core`](packages/core)                 | Contract, scope keys, SSE wire format, cursors and epochs                   |
+| [`@sinval/pg`](packages/pg)                     | Emit hints in your transactions; the relay; outbox partitions and retention |
+| [`@sinval/server`](packages/server)             | The SSE hub, and a Web `Request`/`Response` handler                         |
+| [`@sinval/fastify`](packages/fastify)           | Fastify 5 route for the hub                                                 |
+| [`@sinval/client`](packages/client)             | fetch-based SSE client with resume, backoff and auth refresh                |
+| [`@sinval/react-query`](packages/react-query)   | TanStack Query invalidation, epoch fencing and stream-to-database cutover   |
+| [`@sinval/broker-redis`](packages/broker-redis) | Fan-out to several server instances through a Redis/Valkey stream           |
+
+All packages are ESM only. The server packages need Node.js 22+ and PostgreSQL 14+.
+
 ## Status
 
 Milestone 4 (multi-pod fan-out and benchmarks) builds on Milestones 1 to 3:
@@ -113,6 +136,7 @@ not exhausted. [spec/README.md](spec/README.md) lists exactly what each check co
 - **Formal model:** [spec/README.md](spec/README.md) (what is checked and how thoroughly) and
   [spec/sinval.tla](spec/sinval.tla).
 - **Security:** [SECURITY.md](SECURITY.md).
+- **Releasing:** [RELEASING.md](RELEASING.md).
 
 ## Development
 
@@ -126,6 +150,7 @@ pnpm test:unit
 pnpm test:integration   # uses SINVAL_TEST_DATABASE_URL if set, or spins up embedded-postgres locally
 pnpm test:coverage      # unit + integration with coverage thresholds (what CI enforces)
 pnpm bench              # benchmarks; writes benchmarks/results/<SINVAL_BENCH_LABEL or local>.json
+pnpm check:packages     # pack, publint, attw, then install the tarballs into a fresh project
 ```
 
 Requires Node.js 22+ and, for the integration suite, PostgreSQL 14+. The fan-out tests use

@@ -6,7 +6,8 @@ import tseslint from 'typescript-eslint';
 
 export default defineConfig(
   {
-    ignores: ['**/dist/**', '**/node_modules/**', 'coverage/**', '**/*.d.ts'],
+    // examples/ is typechecked against the packed packages by scripts/check-packages.mjs.
+    ignores: ['**/dist/**', '**/node_modules/**', 'coverage/**', '**/*.d.ts', 'examples/**'],
   },
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
@@ -38,6 +39,10 @@ export default defineConfig(
         'error',
         { prefer: 'type-imports', fixStyle: 'inline-type-imports' },
       ],
+      // With `verbatimModuleSyntax`, `import { type A } from 'x'` still emits `import {} from 'x'`,
+      // a runtime import of a module used only for types (it made `@sinval/pg` load `pg`, and
+      // `@sinval/fastify` load `fastify`). Type-only imports must be `import type`.
+      '@typescript-eslint/no-import-type-side-effects': 'error',
       '@typescript-eslint/no-unused-vars': [
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },

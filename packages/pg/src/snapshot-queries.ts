@@ -6,7 +6,7 @@ import {
   type SinvalCursor,
   type SinvalOutboxRow,
 } from '@sinval/core';
-import { type QueryExecutor } from './executor.js';
+import type { QueryExecutor } from './executor.js';
 import { assertValidIdent } from './schema.js';
 
 /**

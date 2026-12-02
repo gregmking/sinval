@@ -6,7 +6,7 @@ import {
   type SinvalHub,
   type SinvalPrincipal,
 } from '@sinval/server';
-import { type FastifyPluginAsync, type FastifyReply, type FastifyRequest } from 'fastify';
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 
 /**
  * Stamp a response with its data's epoch (from `readSinvalEpoch(tx)`) so clients can fence it

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { type SinvalSourceListeners, type SinvalSourceStatus } from '@sinval/client';
+import type { SinvalSourceListeners, SinvalSourceStatus } from '@sinval/client';
 import {
   SinvalProvider,
   SinvalQueryBridge,

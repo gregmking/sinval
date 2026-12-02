@@ -6,7 +6,7 @@ import {
   parseSseFrame,
   type SinvalOutboxRow,
 } from '@sinval/core';
-import { type QueryExecutor } from '@sinval/pg';
+import type { QueryExecutor } from '@sinval/pg';
 import {
   SinvalHub,
   applySinvalEpochHeader,

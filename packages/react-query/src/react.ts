@@ -1,4 +1,4 @@
-import { type SinvalSourceListeners, type SinvalSourceStatus } from '@sinval/client';
+import type { SinvalSourceListeners, SinvalSourceStatus } from '@sinval/client';
 import { hashKey } from '@tanstack/react-query';
 import {
   createContext,
@@ -10,7 +10,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import { type SinvalQueryBridge } from './bridge.js';
+import type { SinvalQueryBridge } from './bridge.js';
 import {
   SinvalCutover,
   initialCutoverState,

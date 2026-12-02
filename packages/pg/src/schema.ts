@@ -1,6 +1,6 @@
 import { type PgSnapshot, parsePgSnapshot } from '@sinval/core';
-import { type Client } from 'pg';
-import { type QueryExecutor } from './executor.js';
+import type { Client } from 'pg';
+import type { QueryExecutor } from './executor.js';
 
 export interface SinvalSchemaOptions {
   /** PostgreSQL schema containing sinval tables. Defaults to `public`. */

@@ -25,7 +25,7 @@ import {
 import { SinvalCutover, SinvalQueryBridge, sinvalMeta } from '@sinval/react-query';
 import { SinvalHub, type SinvalHubEvent } from '@sinval/server';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
-import { type Client } from 'pg';
+import type { Client } from 'pg';
 import { seededRandom } from './reference-subscriber.js';
 import { SseTestClient } from './sse-client.js';
 import { startTestPostgres, type TestPostgresHarness } from './test-db.js';

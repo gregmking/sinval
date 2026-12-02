@@ -5,8 +5,8 @@ import {
   type PgSnapshot,
   type SinvalOutboxRow,
 } from '@sinval/core';
-import { type Client } from 'pg';
-import { type QueryExecutor } from './executor.js';
+import type { Client } from 'pg';
+import type { QueryExecutor } from './executor.js';
 import { DEFAULT_NOTIFY_CHANNEL, type SinvalWakeupMode } from './emit.js';
 import {
   DEFAULT_AHEAD_PARTITIONS,

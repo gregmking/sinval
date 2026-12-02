@@ -8,7 +8,7 @@ import {
   type SinvalOutboxRow,
   type SinvalSseFrame,
 } from '@sinval/core';
-import { type QueryExecutor, type SinvalTick } from '@sinval/pg';
+import type { QueryExecutor, SinvalTick } from '@sinval/pg';
 import { SinvalAuthorizationError, SinvalRequestError } from './errors.js';
 import { SinvalHub, type SinvalHubEvent, type SinvalSink } from './hub.js';
 
