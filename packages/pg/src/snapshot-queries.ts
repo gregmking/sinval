@@ -9,11 +9,21 @@ import {
 import { type QueryExecutor } from './executor.js';
 import { assertValidIdent } from './schema.js';
 
+/**
+ * Which outbox rows a diff reads: `'hints'` (ordinary events), `'control'` (reserved `sinval.*`
+ * events such as revocations), or `'all'` (default).
+ */
+export type DiffRowKind = 'all' | 'hints' | 'control';
+
 export interface ReplayFilter {
   readonly schema?: string;
   readonly tenantId?: string;
   readonly scopeKeys?: readonly string[];
+  readonly rowKind?: DiffRowKind;
 }
+
+/** SQL LIKE pattern for reserved control event types (`isControlEventType` in @sinval/core). */
+const CONTROL_EVENT_LIKE = 'sinval.%';
 
 export interface PageOptions {
   /** Maximum rows per page. Defaults to 1000. */
@@ -148,6 +158,12 @@ export async function readDiffPage(
     params.push(options.tenantId);
     clauses.push(`tenant_id = $${params.length}`);
   }
+  if (options.rowKind === 'hints' || options.rowKind === 'control') {
+    params.push(CONTROL_EVENT_LIKE);
+    clauses.push(
+      `event_type ${options.rowKind === 'hints' ? 'NOT LIKE' : 'LIKE'} $${params.length}`,
+    );
+  }
   if (options.scopeKeys !== undefined) {
     if (options.scopeKeys.length === 0) {
       return [];
@@ -245,27 +261,37 @@ export async function readXminReplay(
  * `resync_required` instead of a silently incomplete replay.
  *
  * Callers must not advance the client's cursor to `snapshot` until they see `complete`.
+ *
+ * `at` replays up to a snapshot the caller already took instead of the current one, so several
+ * replays (for example control rows, then hints) cover exactly the same range.
  */
 export async function* streamReplayFromCursor(
   executor: QueryExecutor,
   cursor: SinvalCursor,
-  filter: ReplayFilter & PageOptions = {},
+  filter: ReplayFilter & PageOptions & { readonly at?: PgSnapshot } = {},
 ): AsyncGenerator<ReplayStep, void, undefined> {
   const schema = assertValidIdent(filter.schema ?? 'public', 'schema name');
-  const metaRes = await executor.query<{ snap: string; min_retained_txid: string }>(
-    `SELECT pg_current_snapshot()::text AS snap,
-            m.min_retained_txid::text AS min_retained_txid
-     FROM "${schema}"."sinval_meta" m
-     WHERE m.id = 1`,
-  );
-  const meta = metaRes.rows[0];
-  if (!meta) {
-    throw new Error(`sinval_meta singleton row missing in schema "${schema}".`);
+  let cur: PgSnapshot;
+  let minRetainedTxid: bigint;
+  if (filter.at !== undefined) {
+    cur = filter.at;
+    minRetainedTxid = await readMinRetainedTxid(executor, schema);
+  } else {
+    const metaRes = await executor.query<{ snap: string; min_retained_txid: string }>(
+      `SELECT pg_current_snapshot()::text AS snap,
+              m.min_retained_txid::text AS min_retained_txid
+       FROM "${schema}"."sinval_meta" m
+       WHERE m.id = 1`,
+    );
+    const meta = metaRes.rows[0];
+    if (!meta) {
+      throw new Error(`sinval_meta singleton row missing in schema "${schema}".`);
+    }
+    cur = parsePgSnapshot(meta.snap);
+    minRetainedTxid = BigInt(meta.min_retained_txid);
   }
-  const cur = parsePgSnapshot(meta.snap);
   const fromXmin = cursorXmin(cursor);
 
-  let minRetainedTxid = BigInt(meta.min_retained_txid);
   if (fromXmin < minRetainedTxid) {
     yield { kind: 'resync_required', reason: 'retention_expired', snapshot: cur, minRetainedTxid };
     return;

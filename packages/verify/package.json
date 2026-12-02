@@ -18,13 +18,16 @@
   "dependencies": {
     "@sinval/core": "workspace:*",
     "@sinval/pg": "workspace:*",
-    "pg": "^8.15.6"
+    "pg": "^8.15.6",
+    "@sinval/server": "workspace:*"
   },
   "devDependencies": {
     "@embedded-postgres/windows-x64": "17.12.0-beta.19",
     "drizzle-orm": "^0.45.4",
     "embedded-postgres": "17.12.0-beta.19",
     "fast-check": "^3.23.2",
-    "zod": "^3.24.2"
+    "zod": "^3.24.2",
+    "@sinval/fastify": "workspace:*",
+    "fastify": "^5.12.8"
   }
 }

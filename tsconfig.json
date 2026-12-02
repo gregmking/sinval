@@ -8,6 +8,12 @@
       "path": "./packages/pg"
     },
     {
+      "path": "./packages/server"
+    },
+    {
+      "path": "./packages/fastify"
+    },
+    {
       "path": "./packages/verify"
     }
   ]

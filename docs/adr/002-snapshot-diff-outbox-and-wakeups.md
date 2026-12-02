@@ -87,7 +87,9 @@ between any two of them. The browser resumes from the `id` of the **last frame i
 A drop mid-tick therefore replays the whole tick (at-least-once, harmless for invalidation). The
 naive alternative, `cur` on every frame, silently loses the rest of the tick.
 `hintFramesForPage` in `@sinval/core` implements the rule. The relay's `onTick` pages carry
-`final`, and a consumer must not advance a cursor to `curSnapshot` before the final page. The
+`final`, and a consumer must not advance a cursor to `curSnapshot` before the final page. Each tick
+first delivers its control rows (`sinval.*`, kind `control`) and then its hint pages, so a consumer
+can apply revocations before hints that the same tick orders earlier by `txid` (ADR-004 §3). The
 TLA+ spec (`PodConsumeTickInterrupted`, `FrameRule`) and its fast-check mirror model the drop;
 CI checks the safe rule exhaustively at small bounds and requires TLC to find the loss under the
 naive rule (`spec/README.md` lists the bounds).

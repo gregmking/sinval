@@ -27,12 +27,26 @@ import {
 /**
  * Output of one relay tick, delivered in order to `onTick`.
  *
- * A tick from `prevSnapshot` to `curSnapshot` is split into pages of at most `pageSize` rows.
+ * A tick from `prevSnapshot` to `curSnapshot` is delivered as:
+ * 1. zero or more `control` steps carrying the tick's reserved `sinval.*` rows (revocations), then
+ * 2. one or more `page` steps carrying its ordinary hints, in pages of at most `pageSize` rows.
+ *
+ * Control rows come first because rows inside one tick are ordered by txid, not commit order: a
+ * hint listed before a revocation may have committed after it. Applying every revocation of the
+ * tick before any of its hints guarantees no hint that committed after a revocation reaches the
+ * revoked subscriber (ADR-004).
+ *
  * Only the page with `final: true` completes the tick: a consumer must not advance a subscriber's
  * cursor to `curSnapshot` before it (ADR-002, per-frame cursor rule). A final page may be empty:
  * the snapshot still advanced, which lets hubs move idle cursors forward.
  */
 export type SinvalTick =
+  | {
+      readonly kind: 'control';
+      readonly prevSnapshot: PgSnapshot;
+      readonly curSnapshot: PgSnapshot;
+      readonly rows: readonly SinvalOutboxRow[];
+    }
   | {
       readonly kind: 'page';
       readonly prevSnapshot: PgSnapshot;
@@ -281,10 +295,22 @@ export class SinvalPgRelay {
     let delivered = 0;
     let minRetained = await readMinRetainedTxid(client, this.schema);
     if (prev.xmin >= minRetained) {
-      let pending: SinvalOutboxRow[] | null = null;
-      for await (const rows of iterateDiff(client, { kind: 'v1', snapshot: prev }, cur, {
+      const from = { kind: 'v1', snapshot: prev } as const;
+      // Control rows (revocations) first: see SinvalTick.
+      for await (const rows of iterateDiff(client, from, cur, {
         schema: this.schema,
         pageSize: this.pageSize,
+        rowKind: 'control',
+      })) {
+        await this.onTick({ kind: 'control', prevSnapshot: prev, curSnapshot: cur, rows });
+        delivered += rows.length;
+      }
+
+      let pending: SinvalOutboxRow[] | null = null;
+      for await (const rows of iterateDiff(client, from, cur, {
+        schema: this.schema,
+        pageSize: this.pageSize,
+        rowKind: 'hints',
       })) {
         // Hold one page back so the last one can be flagged `final`.
         if (pending !== null) {
