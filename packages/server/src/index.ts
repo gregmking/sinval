@@ -10,3 +10,9 @@ export {
   type SinvalSink,
 } from './hub.js';
 export { SinvalAuthorizationError, SinvalRequestError } from './errors.js';
+export {
+  applySinvalEpochHeader,
+  createSinvalHandler,
+  type SinvalHeadersInit,
+  type SinvalWebHandlerOptions,
+} from './web.js';

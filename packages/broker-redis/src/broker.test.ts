@@ -253,7 +253,32 @@ describe('stream codec', () => {
     ];
     for (const fields of bad) expect(decodeStreamStep(fields)).toBeNull();
     expect(() => parseXread([['k']])).toThrow();
+    expect(() => parseXread(['k', 'not-entries'])).toThrow();
+    expect(() => parseXread({ a: [], b: [] })).toThrow();
+    expect(() =>
+      parseXread(
+        new Map([
+          ['a', []],
+          ['b', []],
+        ]),
+      ),
+    ).toThrow();
     expect(parseXread(null)).toEqual([]);
+    expect(parseXread(undefined)).toEqual([]);
+    expect(parseXread([])).toEqual([]);
+    expect(parseXread({})).toEqual([]);
+    expect(parseXread(new Map())).toEqual([]);
+
+    const entry: [string, string[]] = ['1-0', ['v', '1']];
+    const expected = [{ id: '1-0', fields: ['v', '1'] }];
+    // RESP2: [[key, entries]]
+    expect(parseXread([['sinval:ticks', [entry]]])).toEqual(expected);
+    // RESP3 with ioredis replyMapping: 'legacy': [key, entries]
+    expect(parseXread(['sinval:ticks', [entry]])).toEqual(expected);
+    // RESP3 with ioredis replyMapping: 'resp3': { [key]: entries }
+    expect(parseXread({ 'sinval:ticks': [entry] })).toEqual(expected);
+    // RESP3 as a Map (node-redis): Map { key => entries }
+    expect(parseXread(new Map([['sinval:ticks', [entry]]]))).toEqual(expected);
   });
 });
 

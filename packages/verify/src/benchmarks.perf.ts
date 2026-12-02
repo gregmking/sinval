@@ -12,7 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import { Redis } from 'ioredis';
-import { afterAll, beforeAll, describe, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { SinvalRedisPublisher, SinvalRedisSubscriber } from '@sinval/broker-redis';
 import { defineSinvalContract, encodeScopeKey } from '@sinval/core';
@@ -260,6 +260,8 @@ describe('sinval benchmarks', () => {
         else samples.push(got - at);
       }
     }
+    expect(lost).toBe(0);
+    expect(samples.length).toBe(committedAt.size * r.clients.length);
     return {
       latencyMs: dist(samples),
       committedPerSecond: Math.round(pattern.count / writeSeconds),

@@ -33,19 +33,38 @@ export function parseEntries(raw: unknown): StreamEntry[] {
   });
 }
 
-/** Parse an `XREAD` reply for one stream: null (timeout) or `[[key, entries]]`. */
+/**
+ * Parse an `XREAD` reply for one stream. Clients shape it differently depending on protocol:
+ *
+ * - RESP2: `[[key, entries]]`.
+ * - RESP3 (a map), flattened by `ioredis`' default `replyMapping: 'legacy'`: `[key, entries]`.
+ * - RESP3 as a plain object (`ioredis` `replyMapping: 'resp3'`): `{ [key]: entries }`.
+ * - RESP3 as a `Map` (`node-redis`): `Map { key => entries }`.
+ *
+ * `null` (or an empty map) means the read timed out.
+ */
 export function parseXread(raw: unknown): StreamEntry[] {
-  if (raw === null) {
+  if (raw === null || raw === undefined) {
     return [];
   }
-  if (!Array.isArray(raw) || raw.length === 0) {
-    throw new Error('Unexpected XREAD reply from Redis.');
+  if (raw instanceof Map) {
+    if (raw.size === 0) return [];
+    if (raw.size === 1) return parseEntries([...raw.values()][0]);
+  } else if (Array.isArray(raw)) {
+    const items = raw as unknown[];
+    if (items.length === 1 && Array.isArray(items[0]) && items[0].length === 2) {
+      return parseEntries((items[0] as unknown[])[1]);
+    }
+    if (items.length === 2 && typeof items[0] === 'string') {
+      return parseEntries(items[1]);
+    }
+    if (items.length === 0) return [];
+  } else if (typeof raw === 'object') {
+    const values = Object.values(raw);
+    if (values.length === 0) return [];
+    if (values.length === 1) return parseEntries(values[0]);
   }
-  const first: unknown = raw[0];
-  if (!Array.isArray(first) || first.length !== 2) {
-    throw new Error('Unexpected XREAD reply from Redis.');
-  }
-  return parseEntries(first[1]);
+  throw new Error('Unexpected XREAD reply from Redis.');
 }
 
 /** Milliseconds part of a stream id (`<ms>-<seq>`): when the entry was added. */

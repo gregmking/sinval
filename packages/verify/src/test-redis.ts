@@ -126,15 +126,22 @@ function parseId(raw: string): Id {
 
 class RespError extends Error {}
 
-function encode(value: unknown): string {
-  if (value === null) return '*-1\r\n';
+function encode(value: unknown, resp3 = false): string {
+  if (value === null) return resp3 ? '_\r\n' : '*-1\r\n';
   if (value instanceof RespError) return `-${value.message}\r\n`;
   if (typeof value === 'number') return `:${value}\r\n`;
+  if (value instanceof Map) {
+    const body = [...value.entries()]
+      .map(([k, v]) => `${encode(k, resp3)}${encode(v, resp3)}`)
+      .join('');
+    return resp3 ? `%${value.size}\r\n${body}` : `*${value.size * 2}\r\n${body}`;
+  }
   if (typeof value === 'object' && 'simple' in value) {
     return `+${(value as { simple: string }).simple}\r\n`;
   }
   if (typeof value === 'string') return `$${Buffer.byteLength(value)}\r\n${value}\r\n`;
-  if (Array.isArray(value)) return `*${value.length}\r\n${value.map(encode).join('')}`;
+  if (Array.isArray(value))
+    return `*${value.length}\r\n${value.map((v) => encode(v, resp3)).join('')}`;
   throw new Error(`cannot encode a ${typeof value}`);
 }
 const OK = { simple: 'OK' };
@@ -143,6 +150,7 @@ class StandInRedis {
   private readonly streams = new Map<string, Stream>();
   private readonly waiters = new Set<Waiter>();
   private readonly sockets = new Set<net.Socket>();
+  private readonly resp3Sockets = new WeakSet<net.Socket>();
   private readonly server = net.createServer((socket) => {
     this.accept(socket);
   });
@@ -186,7 +194,7 @@ class StandInRedis {
   }
 
   private reply(socket: net.Socket, value: unknown): void {
-    if (!socket.destroyed) socket.write(encode(value));
+    if (!socket.destroyed) socket.write(encode(value, this.resp3Sockets.has(socket)));
   }
 
   private stream(key: string, create: boolean): Stream | undefined {
@@ -202,6 +210,26 @@ class StandInRedis {
     const cmd = (args[0] ?? '').toUpperCase();
     try {
       switch (cmd) {
+        case 'HELLO': {
+          const proto = Number(args[1] ?? '2');
+          if (proto === 3) {
+            this.resp3Sockets.add(socket);
+          } else if (proto === 2) {
+            this.resp3Sockets.delete(socket);
+          } else {
+            this.reply(socket, new RespError('NOPROTO unsupported protocol version'));
+            return;
+          }
+          this.reply(
+            socket,
+            new Map<string, unknown>([
+              ['server', 'stand-in'],
+              ['version', '7.2.0'],
+              ['proto', proto],
+            ]),
+          );
+          return;
+        }
         case 'PING': {
           this.reply(socket, { simple: 'PONG' });
           return;
@@ -357,7 +385,11 @@ class StandInRedis {
       const out = s.entries.filter((e) => cmp(e.id, from!) > 0).slice(0, count);
       if (out.length === 0) return false;
       if (groupName !== null) s.groups.set(groupName, out.at(-1)!.id);
-      this.reply(socket, [[key, out.map((e) => [fmtId(e.id), [...e.fields]])]]);
+      const entries = out.map((e) => [fmtId(e.id), [...e.fields]]);
+      this.reply(
+        socket,
+        this.resp3Sockets.has(socket) ? new Map([[key, entries]]) : [[key, entries]],
+      );
       return true;
     };
     if (attempt()) return;

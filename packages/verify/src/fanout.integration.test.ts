@@ -7,6 +7,7 @@ import {
   SinvalRedisPublisher,
   SinvalRedisSubscriber,
   decodeStreamStep,
+  parseXread,
   type SinvalSubscriberEvent,
 } from '@sinval/broker-redis';
 import { SinvalEventSource } from '@sinval/client';
@@ -214,7 +215,7 @@ describe('Milestone 4 gate (I-7): multi-pod fan-out through Redis/Valkey', () =>
       const state = { running: true, done: Promise.resolve() };
       state.done = (async () => {
         while (state.running) {
-          const raw = (await readConn
+          const raw = await readConn
             .call(
               'XREADGROUP',
               'GROUP',
@@ -228,12 +229,10 @@ describe('Milestone 4 gate (I-7): multi-pod fan-out through Redis/Valkey', () =>
               d.streamKey,
               '>',
             )
-            .catch(() => null)) as [string, [string, string[]][]][] | null;
-          for (const [, entries] of raw ?? []) {
-            for (const [, fields] of entries) {
-              const decoded = decodeStreamStep(fields);
-              if (decoded) hub.onTick(decoded.step);
-            }
+            .catch(() => null);
+          for (const entry of parseXread(raw)) {
+            const decoded = decodeStreamStep(entry.fields);
+            if (decoded) hub.onTick(decoded.step);
           }
         }
       })();

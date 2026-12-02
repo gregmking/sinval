@@ -1,4 +1,4 @@
-# ADR-004: SSE Hub: Tenant Isolation, Instant Revocation, Replay Hand-off, and Backpressure
+# ADR-004: SSE Hub: Tenant Isolation, Bounded Revocation, Replay Hand-off, and Backpressure
 
 - **Status:** Accepted
 - **Date:** 2026-12-02

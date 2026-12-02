@@ -40,10 +40,11 @@ Milestone 3 (browser client and TanStack Query):
 - `@sinval/client`: `SinvalEventSource`, a fetch-based SSE client (any auth header, refresh on 401,
   stop on 403, decorrelated-jitter reconnects, heartbeat watchdog, pause while the page is hidden
   and catch up when it is visible), plus `InvalidationCoalescer` and `EpochFence`.
-- `@sinval/react-query`: `SinvalQueryBridge` routes hints to queries by `meta`, coalesces bursts
-  and jitters refetches per client, resets revoked scopes, and fences `queryFn` results and
-  `setQueryData` by epoch; `useSinvalCutover` hands a live AI stream over to the committed rows
-  without a stale or blank frame ([ADR-005](docs/adr/005-tanstack-query-coalescing-jitter-and-epoch-fencing.md),
+- `@sinval/react-query`: `SinvalQueryBridge` routes hints to queries by `meta` (`sinvalMeta` or
+  contract-checked `createContractHelpers(contract)`), coalesces bursts and jitters refetches per
+  client, resets revoked scopes, and fences `queryFn` results and `setQueryData` by epoch;
+  `useSinvalCutover` hands a live AI stream over to the committed rows without a stale or blank
+  frame ([ADR-005](docs/adr/005-tanstack-query-coalescing-jitter-and-epoch-fencing.md),
   [ADR-007](docs/adr/007-stream-to-db-cutover.md)).
 - Epochs: `readSinvalEpoch(tx)` (`@sinval/pg`) gives a response's exact PostgreSQL snapshot,
   including the writer's own transaction, under `REPEATABLE READ`; `setSinvalEpoch`
@@ -56,11 +57,13 @@ Milestone 3 (browser client and TanStack Query):
 
 Milestone 2 (SSE delivery):
 
-- `@sinval/server`: `SinvalHub`, a framework-agnostic SSE hub. It runs one stream per connection
-  over many scopes, filters by tenant and scope on write (live and replay), authorizes all-or-nothing
-  on connect, revokes instantly via `sinval.revoked` control events (`emitRevocation`), replays
-  `Last-Event-ID` with `resync_required` past retention, and evicts slow or backlogged consumers
-  instead of buffering without bound ([ADR-004](docs/adr/004-sse-hub-isolation-revocation-and-backpressure.md)).
+- `@sinval/server`: `SinvalHub` (a framework-agnostic SSE hub) and `createSinvalHandler` (a
+  Web-Standard `Request`/`Response` SSE handler for Hono, Next.js Route Handlers, Bun, and Node
+  22+). It runs one stream per connection over many scopes, filters by tenant and scope on write
+  (live and replay), authorizes all-or-nothing on connect, revokes within one relay tick via
+  `sinval.revoked` control events (`emitRevocation`), replays `Last-Event-ID` with
+  `resync_required` past retention, and evicts slow or backlogged consumers instead of buffering
+  without bound ([ADR-004](docs/adr/004-sse-hub-isolation-revocation-and-backpressure.md)).
 - `@sinval/fastify`: Fastify 5 route that serves a hub (401/400/403, keeps CORS headers,
   `Last-Event-ID` header or `lastEventId` query).
 - Milestone 2 gate (`packages/verify/src/hub.integration.test.ts`, real PostgreSQL and Fastify over
