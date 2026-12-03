@@ -1,0 +1,62 @@
+{
+  "name": "@sinvaljs/tanstack-query",
+  "version": "0.1.0",
+  "description": "TanStack Query bridge for sinval, for every framework: invalidate cached queries from committed PostgreSQL changes.",
+  "keywords": [
+    "postgresql",
+    "postgres",
+    "cache-invalidation",
+    "invalidation",
+    "server-sent-events",
+    "sse",
+    "realtime",
+    "tanstack-query",
+    "vue-query",
+    "svelte-query",
+    "solid-query",
+    "angular-query"
+  ],
+  "homepage": "https://github.com/gregmking/sinval/tree/main/packages/tanstack-query#readme",
+  "bugs": {
+    "url": "https://github.com/gregmking/sinval/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gregmking/sinval.git",
+    "directory": "packages/tanstack-query"
+  },
+  "license": "MIT",
+  "author": "Greg King",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.test.ts"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@sinvaljs/client": "workspace:*",
+    "@sinvaljs/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "@tanstack/query-core": "^5.0.0"
+  },
+  "devDependencies": {
+    "@tanstack/query-core": "5.108.0"
+  }
+}

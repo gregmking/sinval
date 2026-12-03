@@ -549,7 +549,8 @@ describe('Real PostgreSQL MVCC, retention, and RLS invariants', () => {
       minPollMs: 2,
       maxPollMs: 5,
       txidSpan: span,
-      aheadPartitions: 4,
+      // 80 txids of runway, topped up at half: room for a slow tick on a busy CI runner.
+      aheadPartitions: 8,
       maintenanceIntervalMs: 3_600_000,
       onTick: () => undefined,
       onEvent: (e) => events.push(e),
@@ -560,7 +561,9 @@ describe('Real PostgreSQL MVCC, retention, and RLS invariants', () => {
     await relay.start();
     try {
       await sleep(50);
-      for (let i = 0; i < 120; i++) {
+      // 240 emits use the 80-txid runway three times over, so they only succeed if the relay
+      // tops it up repeatedly.
+      for (let i = 0; i < 240; i++) {
         await emitItem(db.pool, schema, `kept-${i}`);
         await sleep(3);
       }

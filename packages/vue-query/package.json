@@ -1,0 +1,63 @@
+{
+  "name": "@sinvaljs/vue-query",
+  "version": "0.1.0",
+  "description": "Vue bindings for sinval with TanStack Query: a plugin, plus connection-status and stream-cutover composables.",
+  "keywords": [
+    "postgresql",
+    "postgres",
+    "cache-invalidation",
+    "invalidation",
+    "server-sent-events",
+    "sse",
+    "realtime",
+    "vue",
+    "tanstack-query",
+    "vue-query"
+  ],
+  "homepage": "https://github.com/gregmking/sinval/tree/main/packages/vue-query#readme",
+  "bugs": {
+    "url": "https://github.com/gregmking/sinval/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gregmking/sinval.git",
+    "directory": "packages/vue-query"
+  },
+  "license": "MIT",
+  "author": "Greg King",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.test.ts"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@sinvaljs/client": "workspace:*",
+    "@sinvaljs/core": "workspace:*",
+    "@sinvaljs/tanstack-query": "workspace:*"
+  },
+  "peerDependencies": {
+    "@tanstack/vue-query": "^5.0.0",
+    "vue": "^3.3.0"
+  },
+  "devDependencies": {
+    "@tanstack/vue-query": "5.108.0",
+    "vue": "3.5.45"
+  }
+}

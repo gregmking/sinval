@@ -1,8 +1,9 @@
 # @sinvaljs/react-query
 
-[TanStack Query](https://tanstack.com/query) integration for
-[sinval](https://github.com/gregmking/sinval): committed PostgreSQL changes invalidate the queries
-that depend on them.
+React bindings for [sinval](https://github.com/gregmking/sinval) with
+[TanStack Query](https://tanstack.com/query): committed PostgreSQL changes invalidate the queries
+that depend on them. Re-exports everything from [`@sinvaljs/tanstack-query`](../tanstack-query)
+(the framework-neutral bridge) and adds a provider and hooks.
 
 ```bash
 npm install @sinvaljs/react-query @sinvaljs/client @tanstack/react-query react
