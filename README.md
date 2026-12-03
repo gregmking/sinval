@@ -154,19 +154,27 @@ From the [v1 benchmarks](benchmarks/v1-results.md) (GitHub Actions runner, Postg
 ```bash
 # server
 npm install @sinvaljs/core @sinvaljs/pg @sinvaljs/server @sinvaljs/fastify pg fastify
-# browser
+# browser, with React and TanStack Query
 npm install @sinvaljs/core @sinvaljs/client @sinvaljs/react-query @tanstack/react-query
+# browser, with Vue and TanStack Query
+npm install @sinvaljs/core @sinvaljs/client @sinvaljs/vue-query @tanstack/vue-query
 ```
 
-| Package                                           | What it does                                                                |
-| :------------------------------------------------ | :-------------------------------------------------------------------------- |
-| [`@sinvaljs/core`](packages/core)                 | Contract, scope keys, SSE wire format, cursors and epochs                   |
-| [`@sinvaljs/pg`](packages/pg)                     | Emit hints in your transactions; the relay; outbox partitions and retention |
-| [`@sinvaljs/server`](packages/server)             | The SSE hub, and a Web `Request`/`Response` handler                         |
-| [`@sinvaljs/fastify`](packages/fastify)           | Fastify 5 route for the hub                                                 |
-| [`@sinvaljs/client`](packages/client)             | fetch-based SSE client with resume, backoff and auth refresh                |
-| [`@sinvaljs/react-query`](packages/react-query)   | TanStack Query invalidation, epoch fencing and stream-to-database cutover   |
-| [`@sinvaljs/broker-redis`](packages/broker-redis) | Fan-out to several server instances through a Redis/Valkey stream           |
+| Package                                               | What it does                                                                                 |
+| :---------------------------------------------------- | :------------------------------------------------------------------------------------------- |
+| [`@sinvaljs/core`](packages/core)                     | Contract, scope keys, SSE wire format, cursors and epochs                                    |
+| [`@sinvaljs/pg`](packages/pg)                         | Emit hints in your transactions; the relay; outbox partitions and retention                  |
+| [`@sinvaljs/server`](packages/server)                 | The SSE hub, and a Web `Request`/`Response` handler                                          |
+| [`@sinvaljs/fastify`](packages/fastify)               | Fastify 5 route for the hub                                                                  |
+| [`@sinvaljs/client`](packages/client)                 | fetch-based SSE client with resume, backoff and auth refresh                                 |
+| [`@sinvaljs/tanstack-query`](packages/tanstack-query) | TanStack Query invalidation, epoch fencing and stream-to-database cutover, for any framework |
+| [`@sinvaljs/react-query`](packages/react-query)       | The above, plus a React provider and hooks                                                   |
+| [`@sinvaljs/vue-query`](packages/vue-query)           | The above, plus a Vue plugin and composables                                                 |
+| [`@sinvaljs/broker-redis`](packages/broker-redis)     | Fan-out to several server instances through a Redis/Valkey stream                            |
+
+No TanStack Query? `@sinvaljs/client` exports `SinvalInvalidator` (coalesced, jittered
+invalidation batches) and `EpochGuard` (drop responses older than what is shown), the
+cache-independent parts of the bridge, to connect to any cache.
 
 All packages are ESM only. The server packages need Node.js 22+ and PostgreSQL 14+. The web
 handler in `@sinvaljs/server` works with Hono, Next.js route handlers, Bun and Deno. Contracts

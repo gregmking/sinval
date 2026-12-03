@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SinvalSourceListeners, SinvalTiming } from '@sinvaljs/client';
-import { SinvalQueryBridge, sinvalMeta } from '@sinvaljs/react-query';
-import { QueryClient, QueryObserver } from '@tanstack/react-query';
+import { SinvalQueryBridge, sinvalMeta } from '@sinvaljs/tanstack-query';
+import { QueryClient, QueryObserver } from '@tanstack/query-core';
 import { seededRandom } from './reference-subscriber.js';
 
 /**

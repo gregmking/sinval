@@ -10,13 +10,13 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import type { SinvalQueryBridge } from './bridge.js';
 import {
   SinvalCutover,
   initialCutoverState,
   type CutoverOptions,
   type CutoverState,
-} from './cutover.js';
+  type SinvalQueryBridge,
+} from '@sinvaljs/tanstack-query';
 
 const SinvalContext = createContext<SinvalQueryBridge | null>(null);
 

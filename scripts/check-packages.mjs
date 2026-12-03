@@ -2,8 +2,11 @@
 //   1. publint: manifest and `exports` problems;
 //   2. attw (Are the Types Wrong?): type resolution under Node16/bundler for an ESM-only package;
 //   3. a fresh project installs the tarballs with npm, imports every package, and typechecks the
-//      quick start (examples/quickstart) against them, so the documented code cannot drift.
+//      examples (examples/quickstart and examples/vue) against them, so the documented code cannot
+//      drift;
+//   4. the React and Vue bindings share one copy of @tanstack/query-core with the bridge.
 // Run after `pnpm build`.
+import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,8 +32,11 @@ const peers = [
   'pg@8',
   '@types/pg@8',
   'fastify@5',
+  '@tanstack/query-core@5',
   '@tanstack/react-query@5',
+  '@tanstack/vue-query@5',
   'react@19',
+  'vue@3',
   '@types/react@19',
   '@types/node@22',
   'typescript@5',
@@ -55,7 +61,7 @@ writeFileSync(
         jsx: 'react-jsx',
         types: ['node'],
       },
-      include: ['smoke.ts', 'quickstart'],
+      include: ['smoke.ts', 'quickstart', 'vue'],
     },
     null,
     2,
@@ -75,7 +81,24 @@ writeFileSync(path.join(app, 'smoke.ts'), smoke.join('\n') + '\n');
 cpSync(path.join(root, 'examples', 'quickstart'), path.join(app, 'quickstart'), {
   recursive: true,
 });
+cpSync(path.join(root, 'examples', 'vue'), path.join(app, 'vue'), { recursive: true });
 run('npx', ['tsc', '-p', '.'], { cwd: app });
+
+// Two copies of query-core would give the bridge a different QueryClient class than the app's.
+const coreCopies = execFileSync('npm', ['ls', '@tanstack/query-core', '--all', '--parseable'], {
+  cwd: app,
+  encoding: 'utf8',
+  shell: process.platform === 'win32',
+})
+  .split(/\r?\n/)
+  .filter((line) => line.trim() !== '');
+const distinct = new Set(coreCopies);
+if (distinct.size !== 1) {
+  throw new Error(
+    `Expected one @tanstack/query-core, found ${distinct.size}:\n${[...distinct].join('\n')}`,
+  );
+}
+console.log('\n@tanstack/query-core: one copy, shared by the bridge, React and Vue');
 run('node', ['--experimental-strip-types', '--no-warnings', 'smoke.ts'], { cwd: app });
 rmSync(work, { recursive: true, force: true });
 console.log(`\nAll ${packs.length} packages packed, linted and installed cleanly.`);

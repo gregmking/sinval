@@ -1,6 +1,6 @@
 # Releasing
 
-The seven `@sinvaljs/*` packages are versioned together (a Changesets `fixed` group) and published
+The `@sinvaljs/*` packages are versioned together (a Changesets `fixed` group) and published
 from GitHub Actions ([`release.yml`](.github/workflows/release.yml)) with npm provenance.
 `@sinvaljs/verify` is private and never published.
 
@@ -33,9 +33,21 @@ Publishing stays off until the repository variable `NPM_PUBLISH` is `true`.
      scope, a short expiry, and "bypass 2FA" enabled (automation cannot answer a 2FA prompt).
    - Add it as the `NPM_TOKEN` secret of the `npm` environment, and set `NPM_PUBLISH` to `true`.
    - Run the Release workflow on `main` (Actions → Release → Run workflow). With no pending
-     changesets and 0.1.0 not yet on npm, it publishes all seven packages.
+     changesets and 0.1.0 not yet on npm, it publishes all of them.
    - Check that each package page on npmjs.com shows a provenance badge.
 4. For each package on npmjs.com, under **Settings → Trusted publishing**, add GitHub Actions with
    repository `gregmking/sinval`, workflow `release.yml` and environment `npm`. Then set publishing
    access to require 2FA and disallow tokens.
 5. Delete the `NPM_TOKEN` secret and revoke the token. Later releases authenticate with OIDC.
+
+## Adding a package
+
+npm trusted publishing can only be configured for a package that already exists, so the first
+release that includes a new package needs a token once:
+
+1. List the package in [`scripts/packages.mjs`](scripts/packages.mjs) (`check:packages` fails
+   until it is).
+2. Before merging the Version Packages pull request, add a short-lived `NPM_TOKEN` to the `npm`
+   environment, as in step 3 above.
+3. After the release, add the trusted publisher for the new package (step 4), then delete the
+   secret and revoke the token (step 5).

@@ -20,7 +20,13 @@
       "path": "./packages/client"
     },
     {
+      "path": "./packages/tanstack-query"
+    },
+    {
       "path": "./packages/react-query"
+    },
+    {
+      "path": "./packages/vue-query"
     },
     {
       "path": "./packages/verify"

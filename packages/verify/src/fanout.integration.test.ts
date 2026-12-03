@@ -22,9 +22,9 @@ import {
   pruneExpiredPartitions,
   type QueryExecutor,
 } from '@sinvaljs/pg';
-import { SinvalCutover, SinvalQueryBridge, sinvalMeta } from '@sinvaljs/react-query';
+import { SinvalCutover, SinvalQueryBridge, sinvalMeta } from '@sinvaljs/tanstack-query';
 import { SinvalHub, type SinvalHubEvent } from '@sinvaljs/server';
-import { QueryClient, QueryObserver } from '@tanstack/react-query';
+import { QueryClient, QueryObserver } from '@tanstack/query-core';
 import type { Client } from 'pg';
 import { seededRandom } from './reference-subscriber.js';
 import { SseTestClient } from './sse-client.js';

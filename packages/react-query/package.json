@@ -1,7 +1,7 @@
 {
   "name": "@sinvaljs/react-query",
   "version": "0.1.0",
-  "description": "TanStack Query bridge for sinval: invalidate cached queries from committed PostgreSQL changes.",
+  "description": "React bindings for sinval with TanStack Query: a provider, status and stream-cutover hooks, plus the full @sinvaljs/tanstack-query bridge.",
   "keywords": [
     "postgresql",
     "postgres",
@@ -50,7 +50,8 @@
   },
   "dependencies": {
     "@sinvaljs/client": "workspace:*",
-    "@sinvaljs/core": "workspace:*"
+    "@sinvaljs/core": "workspace:*",
+    "@sinvaljs/tanstack-query": "workspace:*"
   },
   "peerDependencies": {
     "@tanstack/react-query": "^5.0.0",

@@ -32,8 +32,16 @@ It:
   it is visible again;
 - changes scopes in place with `setScopes`.
 
-Also exported: `InvalidationCoalescer` (merge bursts and spread them out) and `EpochFence` (drop
-responses older than the data already shown).
+Also exported, for connecting hints to any cache:
+
+- `SinvalInvalidator` turns hints into coalesced, jittered, deduplicated batches. Give it an
+  `onInvalidate(batch)` that refetches whatever `batch.affects(deps)` says is affected, plus
+  `onRevoked` and `onFreshConnect`.
+- `EpochGuard` decides whether a response may replace cached data, using its `X-Sinval-Epoch`,
+  and asks for a refetch when the two are concurrent.
+- The building blocks underneath: `InvalidationCoalescer`, `EpochFence` and `matchesDeps`.
+
+The TanStack Query bridge ([`@sinvaljs/tanstack-query`](../tanstack-query)) is built from these.
 
 ## License
 

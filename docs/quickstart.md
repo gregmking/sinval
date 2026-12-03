@@ -24,6 +24,10 @@ Browser:
 npm install @sinvaljs/core @sinvaljs/client @sinvaljs/react-query @tanstack/react-query react
 ```
 
+Using Vue? Install `@sinvaljs/vue-query @tanstack/vue-query vue` instead; the browser code is in
+[`examples/vue`](../examples/vue). Svelte, Solid and Angular Query work with
+`@sinvaljs/tanstack-query`, the framework-neutral bridge.
+
 The packages are ESM only. The server packages need Node.js 22 or later.
 
 ## 2. Define a contract

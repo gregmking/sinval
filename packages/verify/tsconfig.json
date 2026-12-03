@@ -23,6 +23,9 @@
       "path": "../client"
     },
     {
+      "path": "../tanstack-query"
+    },
+    {
       "path": "../react-query"
     },
     {

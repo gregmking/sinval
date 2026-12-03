@@ -8,6 +8,8 @@ allowBuilds:
   '@embedded-postgres/linux-x64': true
   '@embedded-postgres/darwin-arm64': true
   '@embedded-postgres/darwin-x64': true
+  # Vue 3 needs no postinstall switch: vue-demi's default build already targets Vue 3.
+  vue-demi: false
 
 # Windows on ARM: also install x64 native packages (run under x64 emulation) so the
 # embedded PostgreSQL test harness works locally. See packages/verify/src/test-db.ts.

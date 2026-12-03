@@ -13,7 +13,9 @@ export const PUBLISHED = [
   'server',
   'broker-redis',
   'fastify',
+  'tanstack-query',
   'react-query',
+  'vue-query',
 ];
 
 export function readManifest(dir) {
