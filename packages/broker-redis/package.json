@@ -1,6 +1,6 @@
 {
   "name": "@sinvaljs/broker-redis",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Redis/Valkey Streams broker for fanning sinval invalidations out across hub instances.",
   "keywords": [
     "postgresql",
