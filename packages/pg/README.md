@@ -29,6 +29,21 @@ await withTenantTransaction(pool, tenantId, async (tx) => {
 
 The hint is a row in the same transaction: it exists if and only if the write commits.
 
+## Emit from SQL
+
+`ensureSinvalSchema` also installs SQL functions, so any language can emit in its own
+transaction:
+
+```sql
+SELECT sinval_emit_hint('acme', 'project', '{"projectId": "7c4a…"}', 'task.changed', '347e…');
+```
+
+They build the same scope keys as the TypeScript contract. The package's `sinval` CLI installs
+the schema (`sinval schema ensure`) and syncs a contract so SQL emits are checked against it
+(`sinval contract sync`); `sinval_hint_on_change` creates a trigger that emits on every row
+change. See
+[Emitting hints from SQL](https://github.com/gregmking/sinval/blob/main/docs/sql.md).
+
 ## Relay
 
 ```ts

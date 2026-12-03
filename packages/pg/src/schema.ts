@@ -1,6 +1,7 @@
 import { type PgSnapshot, parsePgSnapshot } from '@sinvaljs/core';
 import type { Client } from 'pg';
 import type { QueryExecutor } from './executor.js';
+import { ensureSinvalFunctions } from './sql-functions.js';
 
 export interface SinvalSchemaOptions {
   /** PostgreSQL schema containing sinval tables. Defaults to `public`. */
@@ -116,7 +117,8 @@ function partitionTableName(loTxid: bigint, hiTxid: bigint): string {
 
 /**
  * Create the `sinval_outbox` (`PARTITION BY RANGE (txid)`, NO default partition), the
- * `sinval_meta` singleton, and the `sinval_txid_clock` table, then pre-create partitions.
+ * `sinval_meta` singleton, and the `sinval_txid_clock` table; install the SQL emit functions and
+ * the (empty) contract tables; then pre-create partitions.
  */
 export async function ensureSinvalSchema(
   executor: QueryExecutor,
@@ -179,6 +181,8 @@ export async function ensureSinvalSchema(
       next_txid   XID8 NOT NULL
     )
   `);
+
+  await ensureSinvalFunctions(executor, { schema });
 
   return ensurePartitionHeadroom(executor, options);
 }

@@ -163,7 +163,7 @@ npm install @sinvaljs/core @sinvaljs/client @sinvaljs/vue-query @tanstack/vue-qu
 | Package                                               | What it does                                                                                 |
 | :---------------------------------------------------- | :------------------------------------------------------------------------------------------- |
 | [`@sinvaljs/core`](packages/core)                     | Contract, scope keys, SSE wire format, cursors and epochs                                    |
-| [`@sinvaljs/pg`](packages/pg)                         | Emit hints in your transactions; the relay; outbox partitions and retention                  |
+| [`@sinvaljs/pg`](packages/pg)                         | Emit hints in your transactions (TypeScript or SQL); the relay; partitions and retention     |
 | [`@sinvaljs/server`](packages/server)                 | The SSE hub, and a Web `Request`/`Response` handler                                          |
 | [`@sinvaljs/fastify`](packages/fastify)               | Fastify 5 route for the hub                                                                  |
 | [`@sinvaljs/client`](packages/client)                 | fetch-based SSE client with resume, backoff and auth refresh                                 |
@@ -171,6 +171,10 @@ npm install @sinvaljs/core @sinvaljs/client @sinvaljs/vue-query @tanstack/vue-qu
 | [`@sinvaljs/react-query`](packages/react-query)       | The above, plus a React provider and hooks                                                   |
 | [`@sinvaljs/vue-query`](packages/vue-query)           | The above, plus a Vue plugin and composables                                                 |
 | [`@sinvaljs/broker-redis`](packages/broker-redis)     | Fan-out to several server instances through a Redis/Valkey stream                            |
+
+Backend not in Node.js? Hints can be emitted from SQL in any language's transaction
+(`SELECT sinval_emit_hint(...)`), with scope keys that match the TypeScript contract byte for
+byte; see [Emitting hints from SQL](docs/sql.md).
 
 No TanStack Query? `@sinvaljs/client` exports `SinvalInvalidator` (coalesced, jittered
 invalidation batches) and `EpochGuard` (drop responses older than what is shown), the
@@ -203,10 +207,11 @@ checked by hand today.
 
 - **Getting started:** the [quick start](docs/quickstart.md) and its
   [example code](examples/quickstart).
-- **Design:** [architecture decision records](docs/adr/) ADR-001 to ADR-008, covering
+- **Other backend languages:** [emitting hints from SQL](docs/sql.md).
+- **Design:** [architecture decision records](docs/adr/) ADR-001 to ADR-009, covering
   contentless hints, the snapshot-diff outbox, partitioning and retention, hub isolation and
   revocation, client coalescing and epoch fencing, Redis fan-out, the stream-to-database cutover,
-  and the verification method.
+  the verification method, and emitting from any language.
 - **Verification:** [spec/README.md](spec/README.md) (what the TLA+ model checks, and how
   thoroughly) and the [benchmark results](benchmarks/v1-results.md).
 - **Security:** [SECURITY.md](SECURITY.md).
