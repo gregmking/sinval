@@ -438,6 +438,10 @@ describe('Real PostgreSQL MVCC, retention, and RLS invariants', () => {
         await ensurePartitionHeadroom(db.pool, { schema, txidSpan: span, aheadPartitions: 4 });
         await emitItem(db.pool, schema, `r-${i}`);
       }
+      // A relay has delivered all of it (cleanup never drops rows a relay has not moved past).
+      await db.pool.query(
+        `UPDATE "${schema}"."sinval_meta" SET leader_snapshot = pg_current_snapshot() WHERE id = 1`,
+      );
 
       // Run partition cleanup right after the replay reads its first page.
       let diffQueries = 0;
@@ -466,6 +470,33 @@ describe('Real PostgreSQL MVCC, retention, and RLS invariants', () => {
       expect(steps.some((s) => s.kind === 'complete')).toBe(false);
     } finally {
       await maintainerClient.end();
+    }
+  });
+
+  it('the first relay delivers hints committed before any relay ran', async () => {
+    // A service whose hub accepts clients before its relay becomes leader, or an app that emits
+    // before the relay is first deployed, must not lose those hints: the outbox's history starts
+    // when the schema is created, not when a relay first takes the lock.
+    const schema = await db.createIsolatedSchema();
+    await ensureSinvalSchema(db.pool, { schema, txidSpan: 1000n });
+    await emitItem(db.pool, schema, 'before-any-relay');
+    const relayClient = await db.createSessionClient();
+    const ticks: SinvalTick[] = [];
+    const relay = new SinvalPgRelay({
+      sessionClient: relayClient,
+      schema,
+      maintenanceIntervalMs: null,
+      onTick: (t) => {
+        ticks.push(t);
+      },
+    });
+    try {
+      await relay.initializeCursor();
+      await relay.tickOnce();
+      expect(tickRows(ticks).map((r) => r.entityId)).toEqual(['before-any-relay']);
+    } finally {
+      await relay.stop();
+      await relayClient.end();
     }
   });
 
