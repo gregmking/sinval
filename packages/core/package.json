@@ -1,6 +1,6 @@
 {
   "name": "@sinvaljs/core",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Wire protocol, epochs, contracts and snapshot types for sinval (no runtime dependencies).",
   "keywords": [
     "postgresql",

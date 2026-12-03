@@ -1,5 +1,13 @@
 # @sinvaljs/react-query
 
+## 0.3.1
+
+### Patch Changes
+
+- @sinvaljs/client@0.3.1
+  - @sinvaljs/core@0.3.1
+  - @sinvaljs/tanstack-query@0.3.1
+
 ## 0.3.0
 
 ### Patch Changes

@@ -1,5 +1,12 @@
 # @sinvaljs/broker-redis
 
+## 0.3.1
+
+### Patch Changes
+
+- @sinvaljs/core@0.3.1
+  - @sinvaljs/pg@0.3.1
+
 ## 0.3.0
 
 ### Patch Changes
