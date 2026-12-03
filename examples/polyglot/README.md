@@ -30,7 +30,7 @@ and `/whoami` answers from the same thing.
 
 ## Run it
 
-You need PostgreSQL 14 or later, Node.js 22, and Python 3.10+ or Go 1.24+.
+You need PostgreSQL 14 or later, Node.js 22, and Python 3.10+ or Go 1.25+.
 
 ```bash
 export DATABASE_URL=postgres://localhost/sinval_example
