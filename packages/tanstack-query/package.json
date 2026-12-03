@@ -1,6 +1,6 @@
 {
   "name": "@sinvaljs/tanstack-query",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "TanStack Query bridge for sinval, for every framework: invalidate cached queries from committed PostgreSQL changes.",
   "keywords": [
     "postgresql",

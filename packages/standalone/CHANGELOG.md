@@ -1,5 +1,15 @@
 # @sinvaljs/standalone
 
+## 0.3.1
+
+### Patch Changes
+
+- @sinvaljs/broker-redis@0.3.1
+  - @sinvaljs/core@0.3.1
+  - @sinvaljs/fastify@0.3.1
+  - @sinvaljs/pg@0.3.1
+  - @sinvaljs/server@0.3.1
+
 ## 0.3.0
 
 ### Minor Changes
