@@ -385,6 +385,84 @@ describe('sinval benchmarks', () => {
     results.fanout = report(runs);
   });
 
+  it('sql emit: sinval_emit_hint vs emitHint, and a bulk UPDATE through sinval_hint_on_change', async () => {
+    const runs: unknown[] = [];
+    for (let run = 0; run < REPEATS; run++) runs.push(await sqlEmitOnce());
+    results.sqlEmit = { summary: summarizeRuns(runs), runs };
+  });
+
+  async function sqlEmitOnce(): Promise<unknown> {
+    const schema = await db.createIsolatedSchema();
+    await ensureSinvalSchema(db.pool, { schema });
+    const calls = 500;
+    const client = await db.pool.connect();
+    try {
+      // Per-call cost inside one transaction, so commit cost doesn't dominate.
+      const time = async (emit: (i: number) => Promise<unknown>) => {
+        await client.query('BEGIN');
+        const t0 = performance.now();
+        for (let i = 0; i < calls; i++) await emit(i);
+        const ms = performance.now() - t0;
+        await client.query('COMMIT');
+        return Math.round((ms / calls) * 1000) / 1000;
+      };
+      const tsMsPerCall = await time((i) =>
+        emitHint(
+          client,
+          contract,
+          'item.changed',
+          { tenantId: 't', scope: { workspaceId: 'w1' }, entityId: String(i) },
+          { schema },
+        ),
+      );
+      const sqlMsPerCall = await time((i) =>
+        client.query(
+          `SELECT "${schema}".sinval_emit_hint('t', 'workspace', '{"workspaceId": "w1"}', 'item.changed', $1)`,
+          [String(i)],
+        ),
+      );
+
+      // A bulk UPDATE: one hint per row with the trigger, which is the documented cost.
+      const rows = 10_000;
+      await client.query(
+        `CREATE TABLE "${schema}".items (id int PRIMARY KEY, tenant_id text, workspace_id text, n int);
+         INSERT INTO "${schema}".items SELECT g, 't', 'w1', 0 FROM generate_series(1, ${rows}) g`,
+      );
+      const bulk = async () => {
+        const t0 = performance.now();
+        await client.query(`UPDATE "${schema}".items SET n = n + 1`);
+        return Math.round(performance.now() - t0);
+      };
+      const outboxRows = async () =>
+        Number(
+          (
+            await client.query<{ n: string }>(
+              `SELECT count(*)::text AS n FROM "${schema}".sinval_outbox`,
+            )
+          ).rows[0]!.n,
+        );
+      const updateMsWithoutTrigger = await bulk();
+      const before = await outboxRows();
+      await client.query(
+        `SELECT "${schema}".sinval_hint_on_change('"${schema}".items', 'tenant_id', 'workspace',
+           '{"workspaceId": "workspace_id"}', 'item.changed', 'id')`,
+      );
+      const updateMsWithTrigger = await bulk();
+      const hintsFromBulkUpdate = (await outboxRows()) - before;
+      expect(hintsFromBulkUpdate).toBe(rows);
+      return {
+        tsMsPerCall,
+        sqlMsPerCall,
+        bulkUpdateRows: rows,
+        updateMsWithoutTrigger,
+        updateMsWithTrigger,
+        hintsFromBulkUpdate,
+      };
+    } finally {
+      client.release();
+    }
+  }
+
   it('retention: dropping partitions vs DELETE on a plain table', async () => {
     const runs: unknown[] = [];
     for (let run = 0; run < REPEATS; run++) runs.push(await retentionOnce());

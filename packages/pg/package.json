@@ -1,7 +1,7 @@
 {
   "name": "@sinvaljs/pg",
   "version": "0.1.0",
-  "description": "PostgreSQL side of sinval: transactional invalidation emits, the epoch table, the relay and partition maintenance.",
+  "description": "PostgreSQL side of sinval: transactional invalidation emits (from TypeScript or plain SQL), the epoch table, the relay and partition maintenance.",
   "keywords": [
     "postgresql",
     "postgres",
@@ -33,6 +33,9 @@
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "bin": {
+    "sinval": "./dist/bin.js"
+  },
   "files": [
     "dist",
     "src",
