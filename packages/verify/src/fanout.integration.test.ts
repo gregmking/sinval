@@ -150,16 +150,17 @@ describe('Milestone 4 gate (I-7): multi-pod fan-out through Redis/Valkey', () =>
   }
 
   /**
-   * Trim the stream to exactly `keep` entries and return its length. The publisher's
-   * `MAXLEN ~` only removes whole internal nodes (up to 100 entries or 4 KB each), so how much it
-   * trims depends on how many entries a run produced; a test that needs entries gone can't rely on
-   * it. (An earlier version did, and failed whenever a run produced too few entries to trim.)
+   * Trim the stream to exactly `keep` entries and return how many entries were removed. The
+   * publisher's `MAXLEN ~` only removes whole internal nodes (up to 100 entries or 4 KB each), so
+   * how much it trims depends on how many entries a run produced; a test that needs entries gone
+   * can't rely on it. (An earlier version did, and failed whenever a run produced too few entries
+   * to trim.) The count comes from XTRIM itself: reading XLEN afterwards races the leader, which
+   * may publish in between.
    */
   async function trimStreamTo(d: Deployment, keep: number): Promise<number> {
     const admin = await redisClient(redis.port);
     try {
-      await admin.call('XTRIM', d.streamKey, 'MAXLEN', keep);
-      return Number(await admin.call('XLEN', d.streamKey));
+      return Number(await admin.call('XTRIM', d.streamKey, 'MAXLEN', keep));
     } finally {
       admin.disconnect();
     }
@@ -609,7 +610,7 @@ describe('Milestone 4 gate (I-7): multi-pod fan-out through Redis/Valkey', () =>
       b.readProxy.pause();
       const ids = await storm(d, 't', 250, 5);
       // The stream no longer holds the start of the backlog.
-      expect(await trimStreamTo(d, 5)).toBeLessThanOrEqual(5);
+      expect(await trimStreamTo(d, 5)).toBeGreaterThan(0);
       b.readProxy.resume();
       await expectAllDelivered(clients, ids);
       expect(b.subscriberEvents.some((e) => e.type === 'filled' && e.reason === 'gap')).toBe(true);
@@ -654,7 +655,7 @@ describe('Milestone 4 gate (I-7): multi-pod fan-out through Redis/Valkey', () =>
       expect(pruned.detached.length).toBeGreaterThan(0);
       // Without this, B could read the whole backlog from the stream and never need the pruned
       // rows; that is correct, but it is not the case under test.
-      expect(await trimStreamTo(d, 1)).toBeLessThanOrEqual(1);
+      expect(await trimStreamTo(d, 1)).toBeGreaterThan(0);
       b.readProxy.resume();
       await client.waitFor(() => client.framesOf('resync_required').length === 1, 10_000, 'resync');
       expect(client.framesOf('resync_required')[0]!.reason).toBe('retention_expired');
