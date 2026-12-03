@@ -1,14 +1,155 @@
 # sinval
 
-**Authoritative-server real-time invalidation for PostgreSQL, SSE, and TanStack Query.**
+[![CI](https://github.com/gregmking/sinval/actions/workflows/ci.yml/badge.svg)](https://github.com/gregmking/sinval/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/@sinvaljs/core?label=%40sinvaljs%2Fcore)](https://www.npmjs.com/package/@sinvaljs/core)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Named after PostgreSQL's internal Shared Invalidation queue (`src/backend/storage/ipc/sinval.c`),
-`sinval` sends contentless invalidation hints from PostgreSQL to browser clients over Server-Sent
-Events. Clients always read actual rows through your existing HTTP APIs and PostgreSQL
-`FORCE ROW LEVEL SECURITY`—no local-first client database, no duplicated authorization rules, and no
-logical replication slots.
+**Tells browsers when the PostgreSQL rows they show have changed, without missing a commit,
+leaking across tenants, or flooding the database with refetches.**
 
-## Install
+When a transaction commits, sinval sends every browser watching the affected scope a small hint
+over Server-Sent Events: "`task.changed` in project `7c4a…`". The hint carries no row data.
+TanStack Query refetches through your existing API, so reads keep your authorization and
+PostgreSQL row-level security. There is no client-side database to sync, no second copy of your
+access rules, and no logical replication slot.
+
+- **[Live demo](https://gregmking.com/projects/sinval):** each guarantee below runs as an
+  interactive figure against a real deployment (two server instances, PostgreSQL and Valkey).
+- **[Essay](https://gregmking.com/writing/postgres-commits-out-of-order):** why id-based change
+  feeds lose events, and how a snapshot diff avoids it.
+
+The name comes from PostgreSQL's own shared invalidation queue
+(`src/backend/storage/ipc/sinval.c`), which tells backends when their cached catalog entries are
+stale.
+
+## The problem it solves
+
+The usual way to push database changes to a browser is an outbox table polled with
+`WHERE id > last_seen`. That loses rows. A sequence hands out ids when rows are inserted, but rows
+become visible when their transactions commit, and those orders differ:
+
+| Time | Transaction A        | Transaction B        | Reader                                       |
+| :--- | :------------------- | :------------------- | :------------------------------------------- |
+| 1    | inserts, gets id 100 |                      |                                              |
+| 2    |                      | inserts, gets id 101 |                                              |
+| 3    |                      | commits              |                                              |
+| 4    |                      |                      | reads `id > 99`: sees 101, cursor is now 101 |
+| 5    | commits              |                      |                                              |
+| 6    |                      |                      | reads `id > 101`: row 100 is never read      |
+
+sinval's relay compares PostgreSQL snapshots (`pg_current_snapshot()`) instead of ids, in the style
+of Skype's PgQ. Every committed row becomes visible between exactly one pair of consecutive
+snapshots, so it is read exactly once, whatever order transactions commit in. The cursor sent to
+the browser as the SSE `Last-Event-ID` is the snapshot too, so a reconnecting tab resumes exactly
+where it stopped.
+
+## What it looks like
+
+Emit a hint in the same transaction as the write. If the transaction rolls back, so does the hint:
+
+```ts
+await withTenantTransaction(pool, user.tenantId, async (tx) => {
+  const { rows } = await tx.query(
+    'INSERT INTO tasks (tenant_id, project_id, title) VALUES ($1, $2, $3) RETURNING id',
+    [user.tenantId, projectId, title],
+  );
+  await emitHint(tx, contract, 'task.changed', {
+    tenantId: user.tenantId,
+    scope: { projectId },
+    entityId: rows[0].id,
+  });
+});
+```
+
+In the browser, each query declares which hints invalidate it, checked against a shared contract
+at compile time:
+
+```tsx
+const tasks = useQuery({
+  queryKey: ['tasks', projectId],
+  meta: sinval.meta({ scopes: [['project', { projectId }]], events: ['task.changed'] }),
+  queryFn: () => fetch(`/projects/${projectId}/tasks`).then((res) => res.json()),
+});
+```
+
+The [quick start](docs/quickstart.md) builds a complete live task list in about five minutes. Its
+code is in [`examples/quickstart`](examples/quickstart), and CI typechecks it against the
+published packages.
+
+## How it works
+
+```mermaid
+flowchart LR
+  A[Your transaction<br/>writes rows + hint] --> B[(Outbox<br/>xid8 partitions)]
+  B --> C[Relay<br/>snapshot diff]
+  C -->|several instances| D[Redis / Valkey stream]
+  C --> E[SSE hub<br/>authorize, filter]
+  D --> E
+  E --> F[Browser<br/>TanStack Query refetch]
+```
+
+1. **Emit.** `emitHint` writes to the outbox inside your transaction. A hint names a tenant, a
+   scope (a project, a workspace, a run) and optionally an entity id.
+2. **Relay.** One relay, elected with an advisory lock, diffs snapshots and reads newly committed
+   hints. It polls every 25 ms while busy and backs off to 250 ms when idle; `LISTEN/NOTIFY`
+   wakeups are opt-in.
+3. **Fan out.** With several server instances, the leader publishes each batch to a Redis or Valkey
+   stream and every instance reads all of it with `XREAD`. Redis is a fast path only: an instance
+   that finds a gap reads the missing range from PostgreSQL.
+4. **Deliver.** The hub authorizes a connection's scopes when it opens and filters every hint by
+   tenant and scope before writing it. Slow consumers are evicted rather than buffered without
+   bound, and resume without loss.
+5. **Refetch.** The TanStack Query bridge matches hints to queries, merges bursts over a short
+   window, and spreads refetches per browser, so a storm of writes costs each viewer a few
+   requests rather than one per row.
+
+The outbox is partitioned by transaction-id range, and old partitions are dropped whole, so
+retention leaves no dead tuples for `VACUUM`.
+
+## What it guarantees, and how that is checked
+
+| Invariant                    | Meaning                                                                                                      |
+| :--------------------------- | :----------------------------------------------------------------------------------------------------------- |
+| I-1 No lost events           | Every committed hint is delivered, whatever order transactions commit in and however often clients reconnect |
+| I-2 Maintenance never blocks | Creating and retiring partitions never blocks writers                                                        |
+| I-3 Tenant isolation         | A connection never receives another tenant's hints, even on an identical scope key                           |
+| I-4 Revocation first         | Once access is revoked, no hint that committed after the revocation reaches that connection                  |
+| I-5 Exact resume             | A reconnect replays exactly what was missed, or says `resync_required` once                                  |
+| I-6 Client cache             | An older response never overwrites newer data, and bursts cost a bounded number of refetches                 |
+| I-7 Multi-instance fan-out   | Every instance delivers every hint exactly once, through leader failover and stream trims                    |
+
+Each invariant has integration tests against real PostgreSQL (14 to 17 in CI) and, for fan-out,
+real Redis 7 and Valkey 8. The tests are held to three rules
+([ADR-008](docs/adr/008-falsifiable-verification-and-benchmarks.md)):
+
+- **A negative control must fail them.** A naive `BIGSERIAL` poller and a naive resume cursor lose
+  events on the same workload sinval passes. A consumer-group fan-out loses hints on both
+  instances.
+- **Breaking the line that makes a property hold must fail them.** Each gate was mutation-checked.
+- **Injected faults must provably happen.** Chaos tests assert that their disconnects, trims and
+  failovers actually hit.
+
+The delivery protocol is also specified in [TLA+](spec/sinval.tla). TLC explores every reachable
+state at small bounds (three transactions) on every pull request, and a variant with a naive cursor
+rule must produce a counterexample. Larger bounds are sampled nightly.
+
+These checks show the properties held on the schedules they ran. They are evidence, not proof.
+[spec/README.md](spec/README.md) lists exactly what each check covers.
+
+## Performance
+
+From the [v1 benchmarks](benchmarks/v1-results.md) (GitHub Actions runner, PostgreSQL 17, Valkey
+8, medians of 5 runs). They show the shape of each trade-off, not a capacity figure:
+
+- **Latency, commit to browser:** about 33 ms at p50 for sparse writes with the default polling,
+  and 2 ms with `notify` wakeups. Under load (8 writers), 21 ms with polling.
+- **Sustained writes:** about 4,400 commits/s with polling. No hint was lost in any run.
+- **Two instances through Valkey:** +1.5 ms at p50 under load, compared with one process.
+- **Idle cost:** 4 small queries per second.
+- **Retention:** dropping partitions left 1.3 MB and no dead tuples; `DELETE` left 9.8 MB and
+  60,000 dead tuples.
+
+## Packages
 
 ```bash
 # server
@@ -16,8 +157,6 @@ npm install @sinvaljs/core @sinvaljs/pg @sinvaljs/server @sinvaljs/fastify pg fa
 # browser
 npm install @sinvaljs/core @sinvaljs/client @sinvaljs/react-query @tanstack/react-query
 ```
-
-The [quick start](docs/quickstart.md) builds a live task list in about five minutes.
 
 | Package                                           | What it does                                                                |
 | :------------------------------------------------ | :-------------------------------------------------------------------------- |
@@ -29,112 +168,39 @@ The [quick start](docs/quickstart.md) builds a live task list in about five minu
 | [`@sinvaljs/react-query`](packages/react-query)   | TanStack Query invalidation, epoch fencing and stream-to-database cutover   |
 | [`@sinvaljs/broker-redis`](packages/broker-redis) | Fan-out to several server instances through a Redis/Valkey stream           |
 
-All packages are ESM only. The server packages need Node.js 22+ and PostgreSQL 14+.
+All packages are ESM only. The server packages need Node.js 22+ and PostgreSQL 14+. The web
+handler in `@sinvaljs/server` works with Hono, Next.js route handlers, Bun and Deno. Contracts
+accept any synchronous [Standard Schema](https://standardschema.dev) validator (Zod, Valibot,
+ArkType).
 
 ## Status
 
-Milestone 4 (multi-pod fan-out and benchmarks) builds on Milestones 1 to 3:
+`0.1.0` is the current release, on npm under `@sinvaljs/*`. The API may change before 1.0.
 
-- `@sinvaljs/broker-redis`: the relay leader publishes its ticks to a Redis/Valkey stream
-  (`SinvalRedisPublisher`, `XADD MAXLEN ~`), and every pod reads the whole stream with its own
-  `XREAD` (`SinvalRedisSubscriber`), never a consumer group. Redis is a fast path, not the source
-  of truth: a pod checks that ticks arrive contiguously and reads anything missing (trimmed
-  entries, a leader that died mid-tick, a vanished stream, a corrupt entry) from the PostgreSQL
-  outbox ([ADR-006](docs/adr/006-redis-valkey-stream-fanout.md)). Works with `ioredis` as is;
-  any client with a `call(command, ...args)` fits.
-- `SinvalHub` now refuses a broken tick feed: a tick that starts past what a connection has gets
-  `resync_required` (`broker_gap`) instead of a silent skip.
-- An idle relay now stays idle: it used to tick (and publish) forever, because persisting its
-  snapshot is itself a write (found by the benchmarks; `idlePersistMs`).
-- Milestone 4 gate (I-7, `packages/verify/src/fanout.integration.test.ts`, real PostgreSQL and
-  Redis 7 / Valkey 8 in CI): every pod delivers every hint exactly once; an idle deployment
-  writes nothing; an `XREADGROUP` negative control loses hints on both pods; leader failover
-  mid-storm, a whole pod dying (clients resume on another pod), a trimmed stream, retention loss,
-  Redis connections cut under every pod, revocation on a non-leader pod, and an agent run whose
-  tool-call writes reach viewers on either pod before the cutover hands off. A property test
-  drives the subscriber through random trims, partial ticks, failovers, duplicate, zombie and
-  corrupt entries, and Redis errors.
-- Benchmarks (`pnpm bench`, [benchmarks/v1-results.md](benchmarks/v1-results.md), methodology in
-  [ADR-008](docs/adr/008-falsifiable-verification-and-benchmarks.md)): poll vs notify latency and
-  idle cost, one process vs two pods through Redis, and partition retention vs `DELETE`.
+Known costs:
 
-Milestone 3 (browser client and TanStack Query):
+- **Polling by default.** An idle deployment still runs about 4 small queries a second, and
+  commit-to-browser latency is tens of milliseconds. `notify` narrows that, but every committing
+  transaction that calls `pg_notify` queues on one global lock, so it is opt-in
+  ([ADR-002](docs/adr/002-snapshot-diff-outbox-and-wakeups.md)).
+- **Epochs need `REPEATABLE READ`.** Responses that carry the snapshot they were read at, so the
+  client can drop stale data, must be read under it, and concurrent writers to the same row must
+  then retry. Epochs are optional.
+- **The relay needs a session-mode connection,** not one behind a transaction-pooling PgBouncer.
 
-- `@sinvaljs/client`: `SinvalEventSource`, a fetch-based SSE client (any auth header, refresh on 401,
-  stop on 403, decorrelated-jitter reconnects, heartbeat watchdog, pause while the page is hidden
-  and catch up when it is visible), plus `InvalidationCoalescer` and `EpochFence`.
-- `@sinvaljs/react-query`: `SinvalQueryBridge` routes hints to queries by `meta` (`sinvalMeta` or
-  contract-checked `createContractHelpers(contract)`), coalesces bursts and jitters refetches per
-  client, resets revoked scopes, and fences `queryFn` results and `setQueryData` by epoch;
-  `useSinvalCutover` hands a live AI stream over to the committed rows without a stale or blank
-  frame ([ADR-005](docs/adr/005-tanstack-query-coalescing-jitter-and-epoch-fencing.md),
-  [ADR-007](docs/adr/007-stream-to-db-cutover.md)).
-- Epochs: `readSinvalEpoch(tx)` (`@sinvaljs/pg`) gives a response's exact PostgreSQL snapshot,
-  including the writer's own transaction, under `REPEATABLE READ`; `setSinvalEpoch`
-  (`@sinvaljs/fastify`) sends it as `X-Sinval-Epoch`.
-- Milestone 3 gate: on real PostgreSQL, epoch order agrees with data order for every pair of
-  responses and the fenced cache never regresses over 50 delivery orders (I-6 a, with a negative
-  control); 500 rows across 100 viewers cost at most 5 refetches per query, spread by jitter
-  (I-6 b); viewers converge over HTTP under writes and reconnects; and the cutover hands off a real
-  commit.
-
-Milestone 2 (SSE delivery):
-
-- `@sinvaljs/server`: `SinvalHub` (a framework-agnostic SSE hub) and `createSinvalHandler` (a
-  Web-Standard `Request`/`Response` SSE handler for Hono, Next.js Route Handlers, Bun, and Node
-  22+). It runs one stream per connection over many scopes, filters by tenant and scope on write
-  (live and replay), authorizes all-or-nothing on connect, revokes within one relay tick via
-  `sinval.revoked` control events (`emitRevocation`), replays `Last-Event-ID` with
-  `resync_required` past retention, and evicts slow or backlogged consumers instead of buffering
-  without bound ([ADR-004](docs/adr/004-sse-hub-isolation-revocation-and-backpressure.md)).
-- `@sinvaljs/fastify`: Fastify 5 route that serves a hub (401/400/403, keeps CORS headers,
-  `Last-Event-ID` header or `lastEventId` query).
-- Milestone 2 gate (`packages/verify/src/hub.integration.test.ts`, real PostgreSQL over HTTP, run
-  once through `@sinvaljs/fastify` and once through `createSinvalHandler` on `@hono/node-server`):
-  no cross-tenant hints on a shared scope key; a revocation blocks hints that commit after
-  it, even ones ordered before it in the same tick; a revocation racing authorization still applies;
-  exact replay on reconnect; one `resync_required` after retention loss; lossless resume after
-  eviction; and a chaos run with random disconnects and rolled-back writers.
-
-Milestone 1:
-
-- TLA+ specification of the snapshot-diff cursor, per-frame cursor rule, reconnect,
-  partition-retention, and failover protocol (`spec/sinval.tla`). TLC checks it exhaustively at
-  small bounds on every PR and by nightly random simulation at larger bounds; an executable
-  fast-check mirror runs with the unit tests.
-- `@sinvaljs/core`: typed contract DSL (any synchronous [Standard Schema](https://standardschema.dev)
-  validator: Zod, Valibot, ArkType, ...), contentless hint validation, `pg_snapshot` cursor codec
-  (`v1` exact snapshot + `v1x` bounded fallback), SSE framing with the per-frame cursor rule.
-- `@sinvaljs/pg`: `xid8`-range partitioned outbox (no default partition; partitions attached
-  without blocking writers; `DETACH CONCURRENTLY`/`FINALIZE` retention with time- and
-  txid-based horizons), PgQ-style `pg_snapshot` diff relay with paged ticks, reconnect, and built-in
-  partition maintenance (`poll` default + opt-in `notify`), streaming cursor replay, `QueryExecutor`
-  (`pg` + `fromDrizzle`), and `FORCE RLS` transaction helpers.
-- `@sinvaljs/verify`: integration tests against real PostgreSQL (14–17 in CI) for: no lost events
-  under inverted commit order and random mid-tick disconnects (seeded, replayable via
-  `SINVAL_TEST_SEEDS`), an open emitting transaction blocking neither partition creation nor
-  writers, interrupted detaches being finalized, retention changing during a replay, paging, runway
-  exhaustion and top-up, relay session loss, Drizzle transactions, and RLS with no tenant leaking
-  across pooled connections. Reproducible counterexamples show naive `BIGSERIAL` pollers and naive
-  resume cursors losing events on the same workloads.
-
-Tests demonstrate these properties on the schedules they run; they are not a proof. The TLA+ model
-is checked exhaustively only within its small bounds (3 transactions); larger bounds are sampled,
-not exhausted. [spec/README.md](spec/README.md) lists exactly what each check covers.
+Next: examples for Hono and Next.js, and automated mutation testing for the gates, which are
+checked by hand today.
 
 ## Documentation
 
-- **Design records:** [ADR-001](docs/adr/001-contentless-invalidation-first.md),
-  [ADR-002](docs/adr/002-snapshot-diff-outbox-and-wakeups.md),
-  [ADR-003](docs/adr/003-xid8-partitioning-and-retention.md),
-  [ADR-004](docs/adr/004-sse-hub-isolation-revocation-and-backpressure.md),
-  [ADR-005](docs/adr/005-tanstack-query-coalescing-jitter-and-epoch-fencing.md),
-  [ADR-006](docs/adr/006-redis-valkey-stream-fanout.md),
-  [ADR-007](docs/adr/007-stream-to-db-cutover.md),
-  [ADR-008](docs/adr/008-falsifiable-verification-and-benchmarks.md).
-- **Benchmarks:** [benchmarks/v1-results.md](benchmarks/v1-results.md).
-- **Formal model:** [spec/README.md](spec/README.md) (what is checked and how thoroughly) and
-  [spec/sinval.tla](spec/sinval.tla).
+- **Getting started:** the [quick start](docs/quickstart.md) and its
+  [example code](examples/quickstart).
+- **Design:** [architecture decision records](docs/adr/) ADR-001 to ADR-008, covering
+  contentless hints, the snapshot-diff outbox, partitioning and retention, hub isolation and
+  revocation, client coalescing and epoch fencing, Redis fan-out, the stream-to-database cutover,
+  and the verification method.
+- **Verification:** [spec/README.md](spec/README.md) (what the TLA+ model checks, and how
+  thoroughly) and the [benchmark results](benchmarks/v1-results.md).
 - **Security:** [SECURITY.md](SECURITY.md).
 - **Releasing:** [RELEASING.md](RELEASING.md).
 
@@ -147,22 +213,20 @@ pnpm typecheck
 pnpm lint
 pnpm format:check
 pnpm test:unit
-pnpm test:integration   # uses SINVAL_TEST_DATABASE_URL if set, or spins up embedded-postgres locally
-pnpm test:coverage      # unit + integration with coverage thresholds (what CI enforces)
-pnpm bench              # benchmarks; writes benchmarks/results/<SINVAL_BENCH_LABEL or local>.json
+pnpm test:integration   # SINVAL_TEST_DATABASE_URL if set, else an embedded PostgreSQL 17
+pnpm test:coverage      # unit + integration with the coverage thresholds CI enforces
+pnpm bench              # writes benchmarks/results/<SINVAL_BENCH_LABEL or local>.json
 pnpm check:packages     # pack, publint, attw, then install the tarballs into a fresh project
 ```
 
-Requires Node.js 22+ and, for the integration suite, PostgreSQL 14+. The fan-out tests use
-`SINVAL_TEST_REDIS_URL` (Redis 7+ or Valkey 8+; `docker compose up` starts both PostgreSQL and
-Valkey); without it they run against an in-process stand-in that speaks enough of the Redis
-protocol for streams.
+Requires Node.js 22+. The fan-out tests use `SINVAL_TEST_REDIS_URL` (Redis 7+ or Valkey 8+;
+`docker compose up` starts PostgreSQL and Valkey). Without it they run against an in-process
+stand-in that speaks enough of the Redis protocol for streams. To replay a failing randomized run,
+set `SINVAL_TEST_SEEDS` to the seed in the failing test's name.
 
-Without `SINVAL_TEST_DATABASE_URL`, the suite starts a throwaway PostgreSQL 17 from the
-`embedded-postgres` binaries. `embedded-postgres` ships no Windows-on-ARM build, so on win32/arm64
-the harness runs the x64 binaries under Windows' built-in emulation instead; `pnpm-workspace.yaml`
-sets `supportedArchitectures` so pnpm installs them. To replay a failing randomized run, set
-`SINVAL_TEST_SEEDS` to the seed in the failing test's name (for example `SINVAL_TEST_SEEDS=7`).
+On Windows on ARM, where `embedded-postgres` has no native build, the harness runs the x64
+binaries under emulation; `pnpm-workspace.yaml` sets `supportedArchitectures` so pnpm installs
+them.
 
 ## License
 
