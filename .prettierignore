@@ -3,3 +3,5 @@ coverage/
 pnpm-lock.yaml
 *.tsbuildinfo
 spec/
+.astro/
+website/src/content/docs/reference/api/

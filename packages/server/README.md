@@ -44,7 +44,7 @@ What the hub does
 `applySinvalEpochHeader(headers, epoch)` adds `X-Sinval-Epoch` to a Web `Headers` and exposes it to
 cross-origin `fetch`.
 
-See the [quick start](https://github.com/gregmking/sinval/blob/main/docs/quickstart.md).
+See the [quick start](https://gregmking.github.io/sinval/quick-start/).
 
 ## License
 

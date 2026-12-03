@@ -1,0 +1,185 @@
+---
+title: TanStack Query
+description: Invalidate TanStack Query queries from sinval hints, in React, Vue, Svelte, Solid or Angular.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+The TanStack Query bridge matches hints to queries through their `meta`, coalesces bursts, fences
+responses by epoch, and clears data for revoked scopes. It uses only `@tanstack/query-core`, so it
+works with every TanStack Query framework.
+
+<Tabs syncKey="framework">
+<TabItem label="React">
+
+```bash
+npm install @sinvaljs/core @sinvaljs/client @sinvaljs/react-query @tanstack/react-query
+```
+
+```tsx
+import { SinvalEventSource } from '@sinvaljs/client';
+import { SinvalProvider, SinvalQueryBridge, createContractHelpers } from '@sinvaljs/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { contract } from './contract';
+
+const sinval = createContractHelpers(contract);
+const queryClient = new QueryClient();
+const source = new SinvalEventSource({
+  url: '/sinval/events',
+  scopes: [sinval.scope('project', { projectId })],
+});
+const bridge = new SinvalQueryBridge(queryClient, { source });
+source.start();
+
+function Tasks({ projectId }: { projectId: string }) {
+  const tasks = useQuery({
+    queryKey: ['tasks', projectId],
+    meta: sinval.meta({ scopes: [['project', { projectId }]], events: ['task.changed'] }),
+    queryFn: bridge.queryFn(async () => {
+      const res = await fetch(`/projects/${projectId}/tasks`);
+      return { data: await res.json(), epoch: res.headers.get('x-sinval-epoch') };
+    }),
+  });
+  // ...
+}
+
+export function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <SinvalProvider bridge={bridge}>{/* your app */}</SinvalProvider>
+    </QueryClientProvider>
+  );
+}
+```
+
+`SinvalProvider` makes the bridge available to `useSinvalCutover`. `useSinvalStatus(source)`
+returns the connection state for a "live" indicator.
+
+</TabItem>
+<TabItem label="Vue">
+
+```bash
+npm install @sinvaljs/core @sinvaljs/client @sinvaljs/vue-query @tanstack/vue-query
+```
+
+```ts
+import { SinvalEventSource } from '@sinvaljs/client';
+import { SinvalPlugin, createContractHelpers, createSinvalBridge } from '@sinvaljs/vue-query';
+import { QueryClient, VueQueryPlugin, useQuery } from '@tanstack/vue-query';
+
+const sinval = createContractHelpers(contract);
+const source = new SinvalEventSource({ url: '/sinval/events', scopes: [/* scope keys */] });
+const queryClient = new QueryClient();
+const bridge = createSinvalBridge(queryClient, { source });
+source.start();
+
+app.use(VueQueryPlugin, { queryClient }).use(SinvalPlugin, { bridge });
+
+// In a component's setup():
+const tasks = useQuery({
+  queryKey: ['tasks', projectId],
+  meta: sinval.meta({ scopes: [['project', { projectId }]], events: ['task.changed'] }),
+  queryFn: bridge.queryFn(async () => {
+    const res = await fetch(`/projects/${projectId}/tasks`);
+    return { data: await res.json(), epoch: res.headers.get('x-sinval-epoch') };
+  }),
+});
+```
+
+`createSinvalBridge` is `new SinvalQueryBridge` typed for Vue Query's `QueryClient`.
+`useSinvalStatus(source)` is a read-only ref with the connection state, and
+`provideSinvalBridge(bridge)` provides a bridge to one component subtree instead of the app. A
+complete example is in
+[`examples/vue`](https://github.com/gregmking/sinval/tree/main/examples/vue).
+
+</TabItem>
+<TabItem label="Svelte, Solid, Angular">
+
+```bash
+npm install @sinvaljs/core @sinvaljs/client @sinvaljs/tanstack-query
+```
+
+```ts
+import { SinvalEventSource } from '@sinvaljs/client';
+import { SinvalQueryBridge, createContractHelpers } from '@sinvaljs/tanstack-query';
+
+const sinval = createContractHelpers(contract);
+const source = new SinvalEventSource({ url: '/sinval/events', scopes: [/* scope keys */] });
+const bridge = new SinvalQueryBridge(queryClient, { source }); // your framework's QueryClient
+source.start();
+
+// In any framework's query options:
+const options = {
+  queryKey: ['tasks', projectId],
+  meta: sinval.meta({ scopes: [['project', { projectId }]], events: ['task.changed'] }),
+  queryFn: bridge.queryFn(async () => {
+    const res = await fetch(`/projects/${projectId}/tasks`);
+    return { data: await res.json(), epoch: res.headers.get('x-sinval-epoch') };
+  }),
+};
+```
+
+</TabItem>
+</Tabs>
+
+## Declaring dependencies
+
+`meta` says which hints invalidate a query:
+
+- `scopes`: one or more scopes, as `[name, params]` pairs. Required.
+- `events`: only these event types. Default: any event in the scopes.
+- `entityId`: only hints about this entity, plus hints without an entity id.
+
+`createContractHelpers(contract)` checks scope names, parameters and events at compile time.
+`sinvalMeta({ scopes: [scopeKey] })` is the unchecked form, for scope keys you already have.
+
+## Coalescing
+
+The first hint starts a timer for 150 ms plus a random delay of up to 300 ms, drawn per browser.
+Every hint that arrives before it fires is merged into one `invalidateQueries` call, and each
+affected active query refetches once. A burst lasting `D` ms costs each query at most
+`⌈D / 150⌉ + 1` refetches, and many viewers of the same write spread their refetches over 300 ms
+instead of hitting your API together. Change the window with `coalesceMs` and `jitterMs`.
+
+## Epoch fencing
+
+`bridge.queryFn(fetcher)` expects `{ data, epoch }` and drops a response older than the data
+already cached. Use `bridge.setQueryData(key, data, epoch)` to write a mutation's response into the
+cache with the same protection. A plain `queryFn` works too, just unfenced. See
+[Epochs](/sinval/concepts/epochs/).
+
+## Revocation and resync
+
+- A **revoked** scope resets its queries (`onRevoked: 'reset'`, the default): data is dropped and
+  active queries refetch, which now fail authorization. `'remove'` drops them from the cache; a
+  function lets you decide.
+- A **resync** (retention expired, or a refused cursor) invalidates every query in the listed
+  scopes.
+- On a **fresh connection**, queries whose data may predate the stream are refetched
+  (`catchUpOnFreshConnect`, default `true`); see
+  [Delivery and resume](/sinval/concepts/delivery-and-resume/#fresh-connections).
+
+## Changing scopes
+
+When the user navigates to another project, change the subscription in place instead of opening a
+new connection:
+
+```ts
+source.setScopes([sinval.scope('project', { projectId: nextProjectId })]);
+```
+
+## Authentication
+
+`SinvalEventSource` reads the stream with `fetch`, so it can send any header:
+
+```ts
+const source = new SinvalEventSource({
+  url: '/sinval/events',
+  scopes,
+  headers: async () => ({ authorization: `Bearer ${await getToken()}` }),
+  onUnauthorized: async () => refreshToken(), // on a 401: refresh, return true to retry
+});
+```
+
+Same-origin cookies are sent automatically. For cookies on another origin, pass a `fetch` that
+includes credentials: `fetch: (input, init) => fetch(input, { ...init, credentials: 'include' })`.

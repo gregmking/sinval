@@ -34,7 +34,7 @@ entity ID: never row data ([ADR-001](https://github.com/gregmking/sinval/blob/ma
 The rest (`encodeCursor` / `decodeCursor`, `formatSseFrame` / `parseSseFrame`, `encodeEpoch` /
 `compareSnapshots`, ...) is used by the other `@sinvaljs/*` packages and by custom transports.
 
-Start with the [quick start](https://github.com/gregmking/sinval/blob/main/docs/quickstart.md).
+Start with the [quick start](https://gregmking.github.io/sinval/quick-start/).
 
 ## License
 

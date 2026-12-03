@@ -2,7 +2,7 @@
 
 The [sinval](https://github.com/gregmking/sinval) relay, hub and SSE route as a service, for
 backends in any language. Your application keeps its own API and writes hints in its own
-transactions with [`sinval_emit_hint`](https://github.com/gregmking/sinval/blob/main/docs/sql.md);
+transactions with [`sinval_emit_hint`](https://gregmking.github.io/sinval/guides/emitting-from-sql/);
 browsers get data from your API and hints from this service.
 
 ```bash

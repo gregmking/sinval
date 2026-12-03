@@ -13,8 +13,10 @@ TanStack Query refetches through your existing API, so reads keep your authoriza
 PostgreSQL row-level security. There is no client-side database to sync, no second copy of your
 access rules, and no logical replication slot.
 
-- **[Live demo](https://gregmking.com/projects/sinval):** each guarantee below runs as an
-  interactive figure against a real deployment (two server instances, PostgreSQL and Valkey).
+- **[Documentation](https://gregmking.github.io/sinval/):** guides for every server and client package, operations notes,
+  and the full API reference.
+- **[Project page](https://gregmking.com/projects/sinval):** each guarantee below replayed as an
+  interactive figure from a recorded run against a real deployment.
 - **[Essay](https://gregmking.com/writing/postgres-commits-out-of-order):** why id-based change
   feeds lose events, and how a snapshot diff avoids it.
 
@@ -72,7 +74,7 @@ const tasks = useQuery({
 });
 ```
 
-The [quick start](docs/quickstart.md) builds a complete live task list in about five minutes. Its
+The [quick start](https://gregmking.github.io/sinval/quick-start/) builds a complete live task list in about five minutes. Its
 code is in [`examples/quickstart`](examples/quickstart), and CI typechecks it against the
 published packages.
 
@@ -177,7 +179,7 @@ npm install @sinvaljs/core @sinvaljs/client @sinvaljs/vue-query @tanstack/vue-qu
 
 Backend not in Node.js? Hints can be emitted from SQL in any language's transaction
 (`SELECT sinval_emit_hint(...)`), with scope keys that match the TypeScript contract byte for
-byte; see [Emitting hints from SQL](docs/sql.md). Run
+byte; see [Emitting hints from SQL](https://gregmking.github.io/sinval/guides/emitting-from-sql/). Run
 [`@sinvaljs/standalone`](packages/standalone) beside your app to serve the hint stream, as the
 [Django and Go examples](examples/polyglot) do.
 
@@ -212,10 +214,17 @@ checked by hand today.
 
 ## Documentation
 
-- **Getting started:** the [quick start](docs/quickstart.md) and its
+The documentation site is **[gregmking.github.io/sinval](https://gregmking.github.io/sinval/)**. Its source is in
+[`website/`](website), and it is rebuilt on every change to `main`.
+
+- **Getting started:** the [quick start](https://gregmking.github.io/sinval/quick-start/) and its
   [example code](examples/quickstart).
-- **Other backend languages:** [emitting hints from SQL](docs/sql.md), the
-  [standalone service](packages/standalone), and [Django and Go examples](examples/polyglot).
+- **Other backend languages:** [emitting hints from SQL](https://gregmking.github.io/sinval/guides/emitting-from-sql/), the
+  [standalone service](https://gregmking.github.io/sinval/guides/standalone-service/), and
+  [Django and Go examples](examples/polyglot).
+- **Operating it:** [deployment](https://gregmking.github.io/sinval/operations/deployment/),
+  [monitoring](https://gregmking.github.io/sinval/operations/monitoring/) and [troubleshooting](https://gregmking.github.io/sinval/operations/troubleshooting/).
+- **API reference:** [every export of every package](https://gregmking.github.io/sinval/reference/api/).
 - **Design:** [architecture decision records](docs/adr/) ADR-001 to ADR-009, covering
   contentless hints, the snapshot-diff outbox, partitioning and retention, hub isolation and
   revocation, client coalescing and epoch fencing, Redis fan-out, the stream-to-database cutover,
