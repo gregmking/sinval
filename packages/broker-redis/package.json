@@ -14,7 +14,7 @@
     "valkey",
     "streams"
   ],
-  "homepage": "https://github.com/gregmking/sinval/tree/main/packages/broker-redis#readme",
+  "homepage": "https://gregmking.github.io/sinval/",
   "bugs": {
     "url": "https://github.com/gregmking/sinval/issues"
   },

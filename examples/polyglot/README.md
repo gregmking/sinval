@@ -3,7 +3,7 @@
 The same small API twice, in [Django REST Framework](django/) and in [Go with pgx](go/), with
 [`@sinvaljs/standalone`](../../packages/standalone) serving the hint stream. Neither backend runs
 any JavaScript: they write hints with SQL in their own transactions
-([docs/sql.md](../../docs/sql.md)), and the browser uses the same client code as the
+([Emitting hints from SQL](https://gregmking.github.io/sinval/guides/emitting-from-sql/)), and the browser uses the same client code as the
 [quick start](../quickstart/client.tsx).
 
 ```

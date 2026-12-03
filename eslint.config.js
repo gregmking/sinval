@@ -7,7 +7,14 @@ import tseslint from 'typescript-eslint';
 export default defineConfig(
   {
     // examples/ is typechecked against the packed packages by scripts/check-packages.mjs.
-    ignores: ['**/dist/**', '**/node_modules/**', 'coverage/**', '**/*.d.ts', 'examples/**'],
+    ignores: [
+      '**/dist/**',
+      '**/node_modules/**',
+      'coverage/**',
+      '**/*.d.ts',
+      'examples/**',
+      'website/**',
+    ],
   },
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,

@@ -50,7 +50,7 @@ function Tasks({ projectId }: { projectId: string }) {
   ([ADR-007](https://github.com/gregmking/sinval/blob/main/docs/adr/007-stream-to-db-cutover.md)).
   `useSinvalStatus(source)` gives the connection state for a "live" indicator.
 
-See the [quick start](https://github.com/gregmking/sinval/blob/main/docs/quickstart.md).
+See the [quick start](https://gregmking.github.io/sinval/quick-start/).
 
 ## License
 

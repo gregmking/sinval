@@ -14,7 +14,7 @@
     "tanstack-query",
     "vue-query"
   ],
-  "homepage": "https://github.com/gregmking/sinval/tree/main/packages/vue-query#readme",
+  "homepage": "https://gregmking.github.io/sinval/",
   "bugs": {
     "url": "https://github.com/gregmking/sinval/issues"
   },

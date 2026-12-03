@@ -1,0 +1,47 @@
+---
+title: sinval
+description: Tells browsers when the PostgreSQL rows they show have changed, without missing a commit, leaking across tenants, or flooding the database with refetches.
+template: splash
+hero:
+  tagline: Tells browsers when the PostgreSQL rows they show have changed, without missing a commit, leaking across tenants, or flooding the database with refetches.
+  actions:
+    - text: Quick start
+      link: /sinval/quick-start/
+      icon: right-arrow
+    - text: How it works
+      link: /sinval/concepts/how-it-works/
+      variant: minimal
+    - text: GitHub
+      link: https://github.com/gregmking/sinval
+      icon: external
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+When a transaction commits, sinval sends every browser watching the affected scope a small hint
+over Server-Sent Events: "`task.changed` in project `7c4a…`". The hint carries no row data. Your
+client cache refetches through your existing API, so reads keep your authorization and
+PostgreSQL row-level security.
+
+<CardGrid>
+  <Card title="No lost commits" icon="approve-check">
+    The relay compares PostgreSQL snapshots instead of ids, so a transaction that commits late is
+    still delivered, and a reconnecting tab resumes exactly where it stopped.
+  </Card>
+  <Card title="Tenant isolation" icon="seti:lock">
+    The hub authorizes every scope when a connection opens and filters every hint by tenant.
+    Revoking access takes effect within one relay tick.
+  </Card>
+  <Card title="Bounded refetches" icon="rocket">
+    Bursts are merged over a short window and spread out per browser, so 500 writes cost each viewer
+    a few refetches, not 500.
+  </Card>
+  <Card title="Any backend, several caches" icon="puzzle">
+    Emit from TypeScript or plain SQL in any language. Use TanStack Query (any framework), RTK
+    Query, SWR, or your own cache.
+  </Card>
+</CardGrid>
+
+Every guarantee has a test that tries to break it, and the delivery protocol is specified in
+TLA+. See [Guarantees and verification](/sinval/concepts/guarantees/).

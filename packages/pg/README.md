@@ -42,7 +42,7 @@ They build the same scope keys as the TypeScript contract. The package's `sinval
 the schema (`sinval schema ensure`) and syncs a contract so SQL emits are checked against it
 (`sinval contract sync`); `sinval_hint_on_change` creates a trigger that emits on every row
 change. See
-[Emitting hints from SQL](https://github.com/gregmking/sinval/blob/main/docs/sql.md).
+[Emitting hints from SQL](https://gregmking.github.io/sinval/guides/emitting-from-sql/).
 
 ## Relay
 

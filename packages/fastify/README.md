@@ -26,7 +26,7 @@ requested scope is not allowed, and otherwise opens a `text/event-stream`. Scope
 `setSinvalEpoch(reply, epoch)` sets `X-Sinval-Epoch` from `readSinvalEpoch(tx)` (`@sinvaljs/pg`) and
 adds it to `Access-Control-Expose-Headers`.
 
-See the [quick start](https://github.com/gregmking/sinval/blob/main/docs/quickstart.md).
+See the [quick start](https://gregmking.github.io/sinval/quick-start/).
 
 ## License
 
