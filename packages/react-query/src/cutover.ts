@@ -1,6 +1,6 @@
-import { defaultTiming, type SinvalTiming } from '@sinval/client';
-import { type SinvalWireHint } from '@sinval/core';
-import { type QueryClient, type QueryKey } from '@tanstack/react-query';
+import { defaultTiming, type SinvalTiming } from '@sinvaljs/client';
+import type { SinvalWireHint } from '@sinvaljs/core';
+import type { QueryClient, QueryKey } from '@tanstack/react-query';
 
 export type CutoverPhase = 'streaming' | 'awaiting_commit' | 'refreshing' | 'handed_off' | 'error';
 

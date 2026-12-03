@@ -1,6 +1,6 @@
 /**
  * Minimal Standard Schema v1 interface (https://standardschema.dev), copied per the spec's
- * guidance so `@sinval/core` has no runtime dependency on any validation library.
+ * guidance so `@sinvaljs/core` has no runtime dependency on any validation library.
  * Zod (3.24+ / 4), Valibot, ArkType, and Effect Schema all implement it.
  */
 export interface StandardSchemaV1<Input = unknown, Output = Input> {

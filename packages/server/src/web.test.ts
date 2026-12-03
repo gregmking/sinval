@@ -5,8 +5,8 @@ import {
   parsePgSnapshot,
   parseSseFrame,
   type SinvalOutboxRow,
-} from '@sinval/core';
-import { type QueryExecutor } from '@sinval/pg';
+} from '@sinvaljs/core';
+import type { QueryExecutor } from '@sinvaljs/pg';
 import {
   SinvalHub,
   applySinvalEpochHeader,
@@ -44,7 +44,7 @@ async function readUntil(
   return acc;
 }
 
-describe('@sinval/server Web Request/Response handler', () => {
+describe('@sinvaljs/server Web Request/Response handler', () => {
   it('returns 405, 401, 400, and 403 for invalid or unauthorized requests', async () => {
     const hub = new SinvalHub({
       executor: fakeExecutor(),

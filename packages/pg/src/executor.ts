@@ -1,4 +1,4 @@
-import { type Pool, type PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 /**
  * Minimal structural SQL execution contract satisfied by `pg.Pool`,
@@ -40,7 +40,7 @@ function isPoolLike(value: object): boolean {
 
 /**
  * Adapt a Drizzle node-postgres transaction (`db.transaction(async (tx) => ...)`) into a
- * `QueryExecutor` without coupling `@sinval/pg` to `drizzle-orm`.
+ * `QueryExecutor` without coupling `@sinvaljs/pg` to `drizzle-orm`.
  *
  * Returns the transaction's dedicated `PoolClient`, so `emit()` runs inside the same transaction
  * as your domain writes. Passing the root `db` (or anything backed by a `pg.Pool`) throws: each

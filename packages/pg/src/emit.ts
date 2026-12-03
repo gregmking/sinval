@@ -4,8 +4,8 @@ import {
   type ScopeInputForEvent,
   type ScopeSchema,
   type SinvalContract,
-} from '@sinval/core';
-import { type QueryExecutor } from './executor.js';
+} from '@sinvaljs/core';
+import type { QueryExecutor } from './executor.js';
 import { assertValidIdent } from './schema.js';
 
 export type SinvalWakeupMode = 'poll' | 'notify';

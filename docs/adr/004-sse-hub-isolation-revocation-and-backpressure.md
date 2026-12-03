@@ -122,13 +122,13 @@ on a test sink.
 
 ### 7. HTTP adapters
 
-`@sinval/fastify` maps errors to 401 (no principal), 400 (bad scopes or cursor) and 403 (denied),
+`@sinvaljs/fastify` maps errors to 401 (no principal), 400 (bad scopes or cursor) and 403 (denied),
 then hijacks the reply. It keeps headers set by earlier hooks (CORS), adds the SSE headers
 (including `x-accel-buffering: no`), sends `retry:`, and closes the hub connection when the socket
 closes. `Last-Event-ID` is read from the header, or from a `lastEventId` query parameter because
 `EventSource` cannot set headers on its first request.
 
-`createSinvalHandler` (`@sinval/server`) does the same for Web `Request`/`Response` runtimes
+`createSinvalHandler` (`@sinvaljs/server`) does the same for Web `Request`/`Response` runtimes
 (Hono, Next.js route handlers, Bun, Deno, Node through an adapter), plus 405 for non-GET. Its body
 is a pull-driven `ReadableStream` with a high-water mark of one chunk, so unread bytes accumulate
 in the handler's own queue, where `bufferedBytes` reports them exactly and eviction (§6) works as
@@ -153,7 +153,7 @@ The original plan stamped responses with a write "epoch" so a client could ignor
 data it had already fetched. Using the writer's `txid` as that epoch reintroduces the bug the
 snapshot-diff design removes: `txid` order is not commit order, so "hint `txid` ≤ epoch" does not
 imply the hint's change was visible to the read. A correct epoch has to be a snapshot comparison,
-and its only consumer is the client cache. It moves to Milestone 3 with `@sinval/client`.
+and its only consumer is the client cache. It moves to Milestone 3 with `@sinvaljs/client`.
 
 _Update (Milestone 3):_ implemented as a snapshot-based epoch in
 [ADR-005](005-tanstack-query-coalescing-jitter-and-epoch-fencing.md) §3–4.

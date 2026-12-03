@@ -1,0 +1,40 @@
+# @sinvaljs/client
+
+The browser (and Node.js) client for [sinval](https://github.com/gregmking/sinval). Framework
+independent; for TanStack Query, use
+[`@sinvaljs/react-query`](https://www.npmjs.com/package/@sinvaljs/react-query) on top of it.
+
+```bash
+npm install @sinvaljs/client
+```
+
+```ts
+import { SinvalEventSource } from '@sinvaljs/client';
+
+const source = new SinvalEventSource({
+  url: '/sinval/events',
+  scopes: [contract.encodeScope('project', { projectId })],
+  headers: async () => ({ authorization: `Bearer ${await getToken()}` }),
+});
+source.on('hint', (hint) => console.log(hint.eventType, hint.scopeKey, hint.entityId));
+source.on('resync', ({ scopes }) => refetchEverythingIn(scopes));
+source.on('revoked', (scopes) => dropDataFor(scopes));
+source.start();
+```
+
+`SinvalEventSource` reads the stream with `fetch`, so unlike `EventSource` it can send any header.
+It:
+
+- refreshes credentials on a 401 (`onUnauthorized`) and stops on a 403;
+- reconnects with decorrelated-jitter backoff and resumes from the last cursor it received;
+- treats a silent connection as dead (heartbeat watchdog);
+- disconnects after the tab has been hidden for a while (5 minutes by default) and catches up when
+  it is visible again;
+- changes scopes in place with `setScopes`.
+
+Also exported: `InvalidationCoalescer` (merge bursts and spread them out) and `EpochFence` (drop
+responses older than the data already shown).
+
+## License
+
+MIT

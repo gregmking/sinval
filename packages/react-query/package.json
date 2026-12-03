@@ -1,23 +1,56 @@
 {
-  "name": "@sinval/react-query",
+  "name": "@sinvaljs/react-query",
   "version": "0.1.0",
-  "private": true,
+  "description": "TanStack Query bridge for sinval: invalidate cached queries from committed PostgreSQL changes.",
+  "keywords": [
+    "postgresql",
+    "postgres",
+    "cache-invalidation",
+    "invalidation",
+    "server-sent-events",
+    "sse",
+    "realtime",
+    "react",
+    "tanstack-query",
+    "react-query"
+  ],
+  "homepage": "https://github.com/gregmking/sinval/tree/main/packages/react-query#readme",
+  "bugs": {
+    "url": "https://github.com/gregmking/sinval/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gregmking/sinval.git",
+    "directory": "packages/react-query"
+  },
+  "license": "MIT",
+  "author": "Greg King",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.test.tsx"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "tsc -b"
   },
   "dependencies": {
-    "@sinval/client": "workspace:*",
-    "@sinval/core": "workspace:*"
+    "@sinvaljs/client": "workspace:*",
+    "@sinvaljs/core": "workspace:*"
   },
   "peerDependencies": {
     "@tanstack/react-query": "^5.0.0",

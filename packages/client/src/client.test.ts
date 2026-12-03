@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatSseFrame, type SinvalSseFrame } from '@sinval/core';
+import { formatSseFrame, type SinvalSseFrame } from '@sinvaljs/core';
 import { InvalidationCoalescer } from './coalescer.js';
 import { EpochFence, parseEpoch } from './epoch-fence.js';
 import {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { defineSinvalContract, SINVAL_REVOKE_EVENT } from '@sinval/core';
+import { defineSinvalContract, SINVAL_REVOKE_EVENT } from '@sinvaljs/core';
 import {
   assertNonBypassRlsRole,
   assertValidIdent,
@@ -12,7 +12,7 @@ import {
   type QueryExecutor,
 } from './index.js';
 
-describe('@sinval/pg unit tests', () => {
+describe('@sinvaljs/pg unit tests', () => {
   const contract = defineSinvalContract({
     scopes: { workspace: z.object({ workspaceId: z.string().min(1) }) },
     events: { 'item.changed': { scope: 'workspace', hasEntityId: true } },

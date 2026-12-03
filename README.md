@@ -8,11 +8,34 @@ Events. Clients always read actual rows through your existing HTTP APIs and Post
 `FORCE ROW LEVEL SECURITY`—no local-first client database, no duplicated authorization rules, and no
 logical replication slots.
 
+## Install
+
+```bash
+# server
+npm install @sinvaljs/core @sinvaljs/pg @sinvaljs/server @sinvaljs/fastify pg fastify
+# browser
+npm install @sinvaljs/core @sinvaljs/client @sinvaljs/react-query @tanstack/react-query
+```
+
+The [quick start](docs/quickstart.md) builds a live task list in about five minutes.
+
+| Package                                           | What it does                                                                |
+| :------------------------------------------------ | :-------------------------------------------------------------------------- |
+| [`@sinvaljs/core`](packages/core)                 | Contract, scope keys, SSE wire format, cursors and epochs                   |
+| [`@sinvaljs/pg`](packages/pg)                     | Emit hints in your transactions; the relay; outbox partitions and retention |
+| [`@sinvaljs/server`](packages/server)             | The SSE hub, and a Web `Request`/`Response` handler                         |
+| [`@sinvaljs/fastify`](packages/fastify)           | Fastify 5 route for the hub                                                 |
+| [`@sinvaljs/client`](packages/client)             | fetch-based SSE client with resume, backoff and auth refresh                |
+| [`@sinvaljs/react-query`](packages/react-query)   | TanStack Query invalidation, epoch fencing and stream-to-database cutover   |
+| [`@sinvaljs/broker-redis`](packages/broker-redis) | Fan-out to several server instances through a Redis/Valkey stream           |
+
+All packages are ESM only. The server packages need Node.js 22+ and PostgreSQL 14+.
+
 ## Status
 
 Milestone 4 (multi-pod fan-out and benchmarks) builds on Milestones 1 to 3:
 
-- `@sinval/broker-redis`: the relay leader publishes its ticks to a Redis/Valkey stream
+- `@sinvaljs/broker-redis`: the relay leader publishes its ticks to a Redis/Valkey stream
   (`SinvalRedisPublisher`, `XADD MAXLEN ~`), and every pod reads the whole stream with its own
   `XREAD` (`SinvalRedisSubscriber`), never a consumer group. Redis is a fast path, not the source
   of truth: a pod checks that ticks arrive contiguously and reads anything missing (trimmed
@@ -37,18 +60,18 @@ Milestone 4 (multi-pod fan-out and benchmarks) builds on Milestones 1 to 3:
 
 Milestone 3 (browser client and TanStack Query):
 
-- `@sinval/client`: `SinvalEventSource`, a fetch-based SSE client (any auth header, refresh on 401,
+- `@sinvaljs/client`: `SinvalEventSource`, a fetch-based SSE client (any auth header, refresh on 401,
   stop on 403, decorrelated-jitter reconnects, heartbeat watchdog, pause while the page is hidden
   and catch up when it is visible), plus `InvalidationCoalescer` and `EpochFence`.
-- `@sinval/react-query`: `SinvalQueryBridge` routes hints to queries by `meta` (`sinvalMeta` or
+- `@sinvaljs/react-query`: `SinvalQueryBridge` routes hints to queries by `meta` (`sinvalMeta` or
   contract-checked `createContractHelpers(contract)`), coalesces bursts and jitters refetches per
   client, resets revoked scopes, and fences `queryFn` results and `setQueryData` by epoch;
   `useSinvalCutover` hands a live AI stream over to the committed rows without a stale or blank
   frame ([ADR-005](docs/adr/005-tanstack-query-coalescing-jitter-and-epoch-fencing.md),
   [ADR-007](docs/adr/007-stream-to-db-cutover.md)).
-- Epochs: `readSinvalEpoch(tx)` (`@sinval/pg`) gives a response's exact PostgreSQL snapshot,
+- Epochs: `readSinvalEpoch(tx)` (`@sinvaljs/pg`) gives a response's exact PostgreSQL snapshot,
   including the writer's own transaction, under `REPEATABLE READ`; `setSinvalEpoch`
-  (`@sinval/fastify`) sends it as `X-Sinval-Epoch`.
+  (`@sinvaljs/fastify`) sends it as `X-Sinval-Epoch`.
 - Milestone 3 gate: on real PostgreSQL, epoch order agrees with data order for every pair of
   responses and the fenced cache never regresses over 50 delivery orders (I-6 a, with a negative
   control); 500 rows across 100 viewers cost at most 5 refetches per query, spread by jitter
@@ -57,17 +80,17 @@ Milestone 3 (browser client and TanStack Query):
 
 Milestone 2 (SSE delivery):
 
-- `@sinval/server`: `SinvalHub` (a framework-agnostic SSE hub) and `createSinvalHandler` (a
+- `@sinvaljs/server`: `SinvalHub` (a framework-agnostic SSE hub) and `createSinvalHandler` (a
   Web-Standard `Request`/`Response` SSE handler for Hono, Next.js Route Handlers, Bun, and Node
   22+). It runs one stream per connection over many scopes, filters by tenant and scope on write
   (live and replay), authorizes all-or-nothing on connect, revokes within one relay tick via
   `sinval.revoked` control events (`emitRevocation`), replays `Last-Event-ID` with
   `resync_required` past retention, and evicts slow or backlogged consumers instead of buffering
   without bound ([ADR-004](docs/adr/004-sse-hub-isolation-revocation-and-backpressure.md)).
-- `@sinval/fastify`: Fastify 5 route that serves a hub (401/400/403, keeps CORS headers,
+- `@sinvaljs/fastify`: Fastify 5 route that serves a hub (401/400/403, keeps CORS headers,
   `Last-Event-ID` header or `lastEventId` query).
 - Milestone 2 gate (`packages/verify/src/hub.integration.test.ts`, real PostgreSQL over HTTP, run
-  once through `@sinval/fastify` and once through `createSinvalHandler` on `@hono/node-server`):
+  once through `@sinvaljs/fastify` and once through `createSinvalHandler` on `@hono/node-server`):
   no cross-tenant hints on a shared scope key; a revocation blocks hints that commit after
   it, even ones ordered before it in the same tick; a revocation racing authorization still applies;
   exact replay on reconnect; one `resync_required` after retention loss; lossless resume after
@@ -79,15 +102,15 @@ Milestone 1:
   partition-retention, and failover protocol (`spec/sinval.tla`). TLC checks it exhaustively at
   small bounds on every PR and by nightly random simulation at larger bounds; an executable
   fast-check mirror runs with the unit tests.
-- `@sinval/core`: typed contract DSL (any synchronous [Standard Schema](https://standardschema.dev)
+- `@sinvaljs/core`: typed contract DSL (any synchronous [Standard Schema](https://standardschema.dev)
   validator: Zod, Valibot, ArkType, ...), contentless hint validation, `pg_snapshot` cursor codec
   (`v1` exact snapshot + `v1x` bounded fallback), SSE framing with the per-frame cursor rule.
-- `@sinval/pg`: `xid8`-range partitioned outbox (no default partition; partitions attached
+- `@sinvaljs/pg`: `xid8`-range partitioned outbox (no default partition; partitions attached
   without blocking writers; `DETACH CONCURRENTLY`/`FINALIZE` retention with time- and
   txid-based horizons), PgQ-style `pg_snapshot` diff relay with paged ticks, reconnect, and built-in
   partition maintenance (`poll` default + opt-in `notify`), streaming cursor replay, `QueryExecutor`
   (`pg` + `fromDrizzle`), and `FORCE RLS` transaction helpers.
-- `@sinval/verify`: integration tests against real PostgreSQL (14–17 in CI) for: no lost events
+- `@sinvaljs/verify`: integration tests against real PostgreSQL (14–17 in CI) for: no lost events
   under inverted commit order and random mid-tick disconnects (seeded, replayable via
   `SINVAL_TEST_SEEDS`), an open emitting transaction blocking neither partition creation nor
   writers, interrupted detaches being finalized, retention changing during a replay, paging, runway
@@ -113,6 +136,7 @@ not exhausted. [spec/README.md](spec/README.md) lists exactly what each check co
 - **Formal model:** [spec/README.md](spec/README.md) (what is checked and how thoroughly) and
   [spec/sinval.tla](spec/sinval.tla).
 - **Security:** [SECURITY.md](SECURITY.md).
+- **Releasing:** [RELEASING.md](RELEASING.md).
 
 ## Development
 
@@ -126,6 +150,7 @@ pnpm test:unit
 pnpm test:integration   # uses SINVAL_TEST_DATABASE_URL if set, or spins up embedded-postgres locally
 pnpm test:coverage      # unit + integration with coverage thresholds (what CI enforces)
 pnpm bench              # benchmarks; writes benchmarks/results/<SINVAL_BENCH_LABEL or local>.json
+pnpm check:packages     # pack, publint, attw, then install the tarballs into a fresh project
 ```
 
 Requires Node.js 22+ and, for the integration suite, PostgreSQL 14+. The fan-out tests use

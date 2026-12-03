@@ -1,11 +1,11 @@
-import { isSnapshotLeq, snapshotsEqual, type PgSnapshot } from '@sinval/core';
+import { isSnapshotLeq, snapshotsEqual, type PgSnapshot } from '@sinvaljs/core';
 import {
   DEFAULT_PAGE_SIZE,
   getCurrentSnapshot,
   streamTick,
   type QueryExecutor,
   type SinvalTick,
-} from '@sinval/pg';
+} from '@sinvaljs/pg';
 import { completesTick, decodeStreamStep } from './codec.js';
 import {
   DEFAULT_STREAM_KEY,

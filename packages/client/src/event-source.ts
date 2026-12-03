@@ -1,4 +1,4 @@
-import { parseSseFrame, type SinvalSseFrame, type SinvalWireHint } from '@sinval/core';
+import { parseSseFrame, type SinvalSseFrame, type SinvalWireHint } from '@sinvaljs/core';
 import { DecorrelatedJitterBackoff, defaultTiming, type SinvalTiming } from './timing.js';
 
 export type SinvalSourceStatus =

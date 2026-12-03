@@ -7,8 +7,8 @@ import {
   type PgSnapshot,
   type SinvalOutboxRow,
   type SinvalSseFrame,
-} from '@sinval/core';
-import { streamReplayFromCursor, type QueryExecutor, type SinvalTick } from '@sinval/pg';
+} from '@sinvaljs/core';
+import { streamReplayFromCursor, type QueryExecutor, type SinvalTick } from '@sinvaljs/pg';
 
 /**
  * Reference model of one SSE subscriber behind a hub, used by the verification suite.

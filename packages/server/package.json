@@ -1,22 +1,55 @@
 {
-  "name": "@sinval/server",
+  "name": "@sinvaljs/server",
   "version": "0.1.0",
-  "private": true,
+  "description": "Framework-neutral sinval hub: scoped SSE subscriptions, authorization, replay and backpressure. Includes a Web Fetch handler.",
+  "keywords": [
+    "postgresql",
+    "postgres",
+    "cache-invalidation",
+    "invalidation",
+    "server-sent-events",
+    "sse",
+    "realtime"
+  ],
+  "homepage": "https://github.com/gregmking/sinval/tree/main/packages/server#readme",
+  "bugs": {
+    "url": "https://github.com/gregmking/sinval/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gregmking/sinval.git",
+    "directory": "packages/server"
+  },
+  "license": "MIT",
+  "author": "Greg King",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.test.tsx"
   ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "tsc -b"
   },
   "dependencies": {
-    "@sinval/core": "workspace:*",
-    "@sinval/pg": "workspace:*"
+    "@sinvaljs/core": "workspace:*",
+    "@sinvaljs/pg": "workspace:*"
   }
 }

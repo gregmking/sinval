@@ -27,6 +27,23 @@ jobs:
       - run: pnpm format:check
       - run: pnpm test:unit
 
+  packages:
+    # What npm consumers receive: publint and attw on each packed tarball, then a fresh project
+    # outside the workspace installs the tarballs with npm, typechecks against them and imports them.
+    name: Packed packages (publint, attw, fresh install)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm check:packages
+
   integration-postgres:
     # Unit + integration together, so coverage thresholds measure the code paths that only a real
     # database exercises (relay, partition maintenance, replay).

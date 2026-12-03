@@ -1,21 +1,52 @@
 {
-  "name": "@sinval/client",
+  "name": "@sinvaljs/client",
   "version": "0.1.0",
-  "private": true,
+  "description": "Browser and Node client for sinval: SSE subscription, resume tokens and epoch tracking.",
+  "keywords": [
+    "postgresql",
+    "postgres",
+    "cache-invalidation",
+    "invalidation",
+    "server-sent-events",
+    "sse",
+    "realtime",
+    "browser"
+  ],
+  "homepage": "https://github.com/gregmking/sinval/tree/main/packages/client#readme",
+  "bugs": {
+    "url": "https://github.com/gregmking/sinval/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gregmking/sinval.git",
+    "directory": "packages/client"
+  },
+  "license": "MIT",
+  "author": "Greg King",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.test.tsx"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "tsc -b"
   },
   "dependencies": {
-    "@sinval/core": "workspace:*"
+    "@sinvaljs/core": "workspace:*"
   }
 }

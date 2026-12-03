@@ -1,4 +1,4 @@
-import { type StandardSchemaV1 } from './standard-schema.js';
+import type { StandardSchemaV1 } from './standard-schema.js';
 
 export const SINVAL_REVOKE_EVENT = 'sinval.revoked' as const;
 export const SINVAL_RESYNC_EVENT = 'sinval.resync_required' as const;

@@ -44,7 +44,7 @@ Randomized tests are seeded and replayable (`SINVAL_TEST_SEEDS`, fast-check seed
 output). Property tests keep the rare cases random search found only after being weighted as
 fixed `examples`, so they run on every build.
 
-The I-3, I-4 and I-5 gate runs once per HTTP adapter (`@sinval/fastify`, and
+The I-3, I-4 and I-5 gate runs once per HTTP adapter (`@sinvaljs/fastify`, and
 `createSinvalHandler` served by `@hono/node-server`). A guarantee is only as good as the path a
 deployment uses: running the gate through the web handler found that it discarded a revocation's
 final frame on close (ADR-004 §7).

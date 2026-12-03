@@ -1,4 +1,4 @@
-import { compareSnapshots, decodeEpoch, type PgSnapshot } from '@sinval/core';
+import { compareSnapshots, decodeEpoch, type PgSnapshot } from '@sinvaljs/core';
 
 /**
  * - `accept`: apply the data and record its epoch.

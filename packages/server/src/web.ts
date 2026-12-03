@@ -1,11 +1,6 @@
-import { SINVAL_EPOCH_HEADER, SinvalCursorError } from '@sinval/core';
+import { SINVAL_EPOCH_HEADER, SinvalCursorError } from '@sinvaljs/core';
 import { SinvalAuthorizationError, SinvalRequestError } from './errors.js';
-import {
-  type SinvalConnection,
-  type SinvalHub,
-  type SinvalPrincipal,
-  type SinvalSink,
-} from './hub.js';
+import type { SinvalConnection, SinvalHub, SinvalPrincipal, SinvalSink } from './hub.js';
 
 export type SinvalHeadersInit = NonNullable<ConstructorParameters<typeof Headers>[0]>;
 
@@ -101,7 +96,7 @@ function jsonResponse(
  * Works directly in Hono (`app.get('/sinval/events', (c) => handler(c.req.raw))`), Next.js App
  * Router route handlers (`export const GET = handler`), Bun, Deno, and Node 22+.
  *
- * Status codes match `@sinval/fastify`: 405 (non-GET), 401 (no principal), 400 (bad scopes or
+ * Status codes match `@sinvaljs/fastify`: 405 (non-GET), 401 (no principal), 400 (bad scopes or
  * `Last-Event-ID`), 403 (scope not authorized), then 200 with a `ReadableStream` of SSE bytes.
  */
 export function createSinvalHandler(

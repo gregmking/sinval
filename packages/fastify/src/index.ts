@@ -1,12 +1,12 @@
-import { SINVAL_EPOCH_HEADER, SinvalCursorError } from '@sinval/core';
+import { SINVAL_EPOCH_HEADER, SinvalCursorError } from '@sinvaljs/core';
 import {
   SinvalAuthorizationError,
   SinvalRequestError,
   type SinvalConnection,
   type SinvalHub,
   type SinvalPrincipal,
-} from '@sinval/server';
-import { type FastifyPluginAsync, type FastifyReply, type FastifyRequest } from 'fastify';
+} from '@sinvaljs/server';
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 
 /**
  * Stamp a response with its data's epoch (from `readSinvalEpoch(tx)`) so clients can fence it

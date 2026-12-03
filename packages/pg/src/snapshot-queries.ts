@@ -5,8 +5,8 @@ import {
   type PgSnapshot,
   type SinvalCursor,
   type SinvalOutboxRow,
-} from '@sinval/core';
-import { type QueryExecutor } from './executor.js';
+} from '@sinvaljs/core';
+import type { QueryExecutor } from './executor.js';
 import { assertValidIdent } from './schema.js';
 
 /**
@@ -22,7 +22,7 @@ export interface ReplayFilter {
   readonly rowKind?: DiffRowKind;
 }
 
-/** SQL LIKE pattern for reserved control event types (`isControlEventType` in @sinval/core). */
+/** SQL LIKE pattern for reserved control event types (`isControlEventType` in @sinvaljs/core). */
 const CONTROL_EVENT_LIKE = 'sinval.%';
 
 export interface PageOptions {

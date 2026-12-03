@@ -1,5 +1,5 @@
-import { encodeEpoch, parsePgSnapshot, withVisibleTxid } from '@sinval/core';
-import { type QueryExecutor } from './executor.js';
+import { encodeEpoch, parsePgSnapshot, withVisibleTxid } from '@sinvaljs/core';
+import type { QueryExecutor } from './executor.js';
 
 export interface SinvalEpochResult {
   /** Value for the `X-Sinval-Epoch` header, or null when no exact epoch exists (see `reason`). */

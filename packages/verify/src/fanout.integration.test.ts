@@ -9,10 +9,10 @@ import {
   decodeStreamStep,
   parseXread,
   type SinvalSubscriberEvent,
-} from '@sinval/broker-redis';
-import { SinvalEventSource } from '@sinval/client';
-import { defineSinvalContract, encodeScopeKey } from '@sinval/core';
-import { sinvalFastify } from '@sinval/fastify';
+} from '@sinvaljs/broker-redis';
+import { SinvalEventSource } from '@sinvaljs/client';
+import { defineSinvalContract, encodeScopeKey } from '@sinvaljs/core';
+import { sinvalFastify } from '@sinvaljs/fastify';
 import {
   SinvalPgRelay,
   emitHint,
@@ -21,11 +21,11 @@ import {
   ensureSinvalSchema,
   pruneExpiredPartitions,
   type QueryExecutor,
-} from '@sinval/pg';
-import { SinvalCutover, SinvalQueryBridge, sinvalMeta } from '@sinval/react-query';
-import { SinvalHub, type SinvalHubEvent } from '@sinval/server';
+} from '@sinvaljs/pg';
+import { SinvalCutover, SinvalQueryBridge, sinvalMeta } from '@sinvaljs/react-query';
+import { SinvalHub, type SinvalHubEvent } from '@sinvaljs/server';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
-import { type Client } from 'pg';
+import type { Client } from 'pg';
 import { seededRandom } from './reference-subscriber.js';
 import { SseTestClient } from './sse-client.js';
 import { startTestPostgres, type TestPostgresHarness } from './test-db.js';

@@ -25,7 +25,7 @@ epochs, and txid order is start order, not commit order.
 
 ## Decision
 
-### 1. `@sinval/client`: a fetch-based SSE client
+### 1. `@sinvaljs/client`: a fetch-based SSE client
 
 `SinvalEventSource` reads the stream with `fetch`, so it can send any header (re-evaluated on
 every connect). It tracks `Last-Event-ID` exactly as the per-frame cursor rule requires
@@ -120,7 +120,7 @@ covers the race, and no epoch is needed. `X-Sinval-Min-Epoch` (read-your-writes 
 replicas) is not implemented; it needs a replica-aware API layer, not a client change.
 
 Browsers expose `X-Sinval-Epoch` to cross-origin JavaScript only if it is listed in
-`Access-Control-Expose-Headers`. `setSinvalEpoch(reply, epoch)` in `@sinval/fastify` sets both.
+`Access-Control-Expose-Headers`. `setSinvalEpoch(reply, epoch)` in `@sinvaljs/fastify` sets both.
 
 ## Consequences
 

@@ -1,4 +1,9 @@
-import { isSnapshotLeq, isVisibleInSnapshot, snapshotsEqual, type PgSnapshot } from '@sinval/core';
+import {
+  isSnapshotLeq,
+  isVisibleInSnapshot,
+  snapshotsEqual,
+  type PgSnapshot,
+} from '@sinvaljs/core';
 
 export type ModelAction =
   | { readonly type: 'begin' }
