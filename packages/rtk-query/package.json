@@ -1,0 +1,61 @@
+{
+  "name": "@sinvaljs/rtk-query",
+  "version": "0.1.0",
+  "description": "RTK Query adapter for sinval: committed PostgreSQL changes invalidate the RTK Query tags that depend on them.",
+  "keywords": [
+    "postgresql",
+    "postgres",
+    "cache-invalidation",
+    "invalidation",
+    "server-sent-events",
+    "sse",
+    "realtime",
+    "redux",
+    "redux-toolkit",
+    "rtk-query"
+  ],
+  "homepage": "https://github.com/gregmking/sinval/tree/main/packages/rtk-query#readme",
+  "bugs": {
+    "url": "https://github.com/gregmking/sinval/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gregmking/sinval.git",
+    "directory": "packages/rtk-query"
+  },
+  "license": "MIT",
+  "author": "Greg King",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.test.ts"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@sinvaljs/client": "workspace:*",
+    "@sinvaljs/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "@reduxjs/toolkit": "^2.0.0"
+  },
+  "devDependencies": {
+    "@reduxjs/toolkit": "2.14.0",
+    "zod": "^3.24.2"
+  }
+}

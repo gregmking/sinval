@@ -193,6 +193,28 @@ const tasks = useQuery({
 `bridge.queryFn` uses the epoch to keep a slow, older response from overwriting newer data. A
 plain `queryFn` works too.
 
+### Not using TanStack Query
+
+- **RTK Query:** [`@sinvaljs/rtk-query`](../packages/rtk-query). A scope is a tag:
+  `providesTags: [sinval.tag('project', { projectId })]`.
+- **SWR:** [`@sinvaljs/swr`](../packages/swr). `useSinvalSWR(key, fetcher, { sinval: deps })`.
+- **Anything else:** `SinvalInvalidator` from `@sinvaljs/client` turns the hint stream into
+  coalesced, jittered batches; translate each into your cache's "refetch these" call:
+
+  ```ts
+  const invalidator = new SinvalInvalidator({
+    source,
+    onInvalidate: (batch) => {
+      for (const entry of myCache.entries()) {
+        if (batch.affects(entry.deps)) entry.refetch(); // entry.deps: { scopes, events?, entityId? }
+      }
+    },
+    onRevoked: (scopes) => myCache.dropScopes(scopes),
+  });
+  ```
+
+  `EpochGuard` fences responses by epoch the same way.
+
 ## 6. Try it
 
 Start the server with `DATABASE_URL` set, add a membership row, and open the stream:

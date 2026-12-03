@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { SinvalSourceListeners, SinvalTiming } from '@sinvaljs/client';
 import { SinvalQueryBridge, sinvalMeta } from '@sinvaljs/tanstack-query';
 import { QueryClient, QueryObserver } from '@tanstack/query-core';
+import { Broadcast, Clock } from './fixtures/virtual-clock.js';
 import { seededRandom } from './reference-subscriber.js';
 
 /**
@@ -17,53 +17,9 @@ const WINDOW_MS = 150;
 const JITTER_MS = 300;
 const SCOPE = 'workspace:workspaceId=w';
 
-class Clock {
-  time = 0;
-  private timers: { at: number; seq: number; fn: () => void }[] = [];
-  private seq = 0;
-  timing(random: () => number): SinvalTiming {
-    return {
-      now: () => this.time,
-      random,
-      setTimeout: (fn, ms) => {
-        const t = { at: this.time + ms, seq: ++this.seq, fn };
-        this.timers.push(t);
-        return t;
-      },
-      clearTimeout: (h) => {
-        this.timers = this.timers.filter((t) => t !== h);
-      },
-    };
-  }
-  async runUntil(end: number): Promise<void> {
-    for (;;) {
-      this.timers.sort((a, b) => a.at - b.at || a.seq - b.seq);
-      const next = this.timers[0];
-      if (next === undefined || next.at > end) break;
-      this.timers.shift();
-      this.time = next.at;
-      next.fn();
-      await Promise.resolve();
-    }
-    this.time = end;
-    await new Promise((r) => setImmediate(r));
-  }
-}
-
-class Broadcast {
-  private readonly hintListeners = new Set<SinvalSourceListeners['hint']>();
-  on<K extends keyof SinvalSourceListeners>(event: K, listener: SinvalSourceListeners[K]) {
-    if (event === 'hint') this.hintListeners.add(listener as SinvalSourceListeners['hint']);
-    return () => undefined;
-  }
-  hint(entityId: string) {
-    for (const l of this.hintListeners) l({ scopeKey: SCOPE, eventType: 'row.changed', entityId });
-  }
-}
-
 async function simulate(jitterMs: number, windowMs: number) {
   const clock = new Clock();
-  const broadcast = new Broadcast();
+  const broadcast = new Broadcast(SCOPE);
   const fetches: { viewer: number; query: string; at: number }[] = [];
   const viewers = Array.from({ length: VIEWERS }, (_, v) => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

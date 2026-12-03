@@ -16,6 +16,8 @@ export const PUBLISHED = [
   'tanstack-query',
   'react-query',
   'vue-query',
+  'rtk-query',
+  'swr',
 ];
 
 export function readManifest(dir) {

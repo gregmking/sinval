@@ -30,6 +30,12 @@
     },
     {
       "path": "../broker-redis"
+    },
+    {
+      "path": "../rtk-query"
+    },
+    {
+      "path": "../swr"
     }
   ]
 }
