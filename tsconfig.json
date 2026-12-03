@@ -29,6 +29,12 @@
       "path": "./packages/vue-query"
     },
     {
+      "path": "./packages/rtk-query"
+    },
+    {
+      "path": "./packages/swr"
+    },
+    {
       "path": "./packages/verify"
     },
     {

@@ -170,6 +170,8 @@ npm install @sinvaljs/core @sinvaljs/client @sinvaljs/vue-query @tanstack/vue-qu
 | [`@sinvaljs/tanstack-query`](packages/tanstack-query) | TanStack Query invalidation, epoch fencing and stream-to-database cutover, for any framework |
 | [`@sinvaljs/react-query`](packages/react-query)       | The above, plus a React provider and hooks                                                   |
 | [`@sinvaljs/vue-query`](packages/vue-query)           | The above, plus a Vue plugin and composables                                                 |
+| [`@sinvaljs/rtk-query`](packages/rtk-query)           | Redux Toolkit Query: scopes as tags, invalidated in coalesced batches                        |
+| [`@sinvaljs/swr`](packages/swr)                       | SWR: keys revalidated in coalesced batches, with optional epoch fencing                      |
 | [`@sinvaljs/broker-redis`](packages/broker-redis)     | Fan-out to several server instances through a Redis/Valkey stream                            |
 | [`@sinvaljs/standalone`](packages/standalone)         | The relay, hub and SSE route as a service (npm CLI or container image), for any backend      |
 
@@ -179,9 +181,11 @@ byte; see [Emitting hints from SQL](docs/sql.md). Run
 [`@sinvaljs/standalone`](packages/standalone) beside your app to serve the hint stream, as the
 [Django and Go examples](examples/polyglot) do.
 
-No TanStack Query? `@sinvaljs/client` exports `SinvalInvalidator` (coalesced, jittered
-invalidation batches) and `EpochGuard` (drop responses older than what is shown), the
-cache-independent parts of the bridge, to connect to any cache.
+No TanStack Query? [`@sinvaljs/rtk-query`](packages/rtk-query) and
+[`@sinvaljs/swr`](packages/swr) connect hints to RTK Query and SWR. For anything else,
+`@sinvaljs/client` exports `SinvalInvalidator` (coalesced, jittered invalidation batches) and
+`EpochGuard` (drop responses older than what is shown), the cache-independent parts of the
+bridge.
 
 All packages are ESM only. The server packages need Node.js 22+ and PostgreSQL 14+. The web
 handler in `@sinvaljs/server` works with Hono, Next.js route handlers, Bun and Deno. Contracts
@@ -190,7 +194,7 @@ ArkType).
 
 ## Status
 
-`0.1.0` is the current release, on npm under `@sinvaljs/*`. The API may change before 1.0.
+Published on npm under `@sinvaljs/*` (versions and changes in the [releases](https://github.com/gregmking/sinval/releases)). The API may change before 1.0.
 
 Known costs:
 

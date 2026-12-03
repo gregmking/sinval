@@ -2,8 +2,8 @@
 //   1. publint: manifest and `exports` problems;
 //   2. attw (Are the Types Wrong?): type resolution under Node16/bundler for an ESM-only package;
 //   3. a fresh project installs the tarballs with npm, imports every package, and typechecks the
-//      examples (examples/quickstart and examples/vue) against them, so the documented code cannot
-//      drift;
+//      examples (examples/quickstart, vue, rtk-query and swr) against them, so the documented code
+//      cannot drift;
 //   4. the React and Vue bindings share one copy of @tanstack/query-core with the bridge;
 //   5. the `sinval` and `sinval-standalone` CLIs run from their bins, and the scope-key vectors resolve through the exports.
 // Run after `pnpm build`.
@@ -42,6 +42,9 @@ const peers = [
   '@types/node@22',
   'typescript@5',
   'zod@3',
+  '@reduxjs/toolkit@2',
+  'react-redux@9',
+  'swr@2',
 ];
 run('npm', ['install', '--no-audit', '--no-fund', ...packs.map((p) => p.tarball), ...peers], {
   cwd: app,
@@ -62,7 +65,7 @@ writeFileSync(
         jsx: 'react-jsx',
         types: ['node'],
       },
-      include: ['smoke.ts', 'quickstart', 'vue'],
+      include: ['smoke.ts', 'quickstart', 'vue', 'rtk-query', 'swr'],
     },
     null,
     2,
@@ -82,7 +85,9 @@ writeFileSync(path.join(app, 'smoke.ts'), smoke.join('\n') + '\n');
 cpSync(path.join(root, 'examples', 'quickstart'), path.join(app, 'quickstart'), {
   recursive: true,
 });
-cpSync(path.join(root, 'examples', 'vue'), path.join(app, 'vue'), { recursive: true });
+for (const example of ['vue', 'rtk-query', 'swr']) {
+  cpSync(path.join(root, 'examples', example), path.join(app, example), { recursive: true });
+}
 run('npx', ['tsc', '-p', '.'], { cwd: app });
 
 // Two copies of query-core would give the bridge a different QueryClient class than the app's.

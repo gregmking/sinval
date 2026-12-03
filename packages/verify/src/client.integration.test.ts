@@ -24,6 +24,8 @@ import {
 } from '@sinvaljs/pg';
 import { SinvalCutover, SinvalQueryBridge, sinvalMeta } from '@sinvaljs/tanstack-query';
 import { SinvalHub } from '@sinvaljs/server';
+import { SinvalSWRBridge } from '@sinvaljs/swr';
+import { unstable_serialize } from 'swr';
 import { QueryClient, QueryObserver } from '@tanstack/query-core';
 import type { Client, PoolClient } from 'pg';
 import { seededRandom } from './reference-subscriber.js';
@@ -82,6 +84,54 @@ describe('Milestone 3 gate: client, epochs, and cutover over real PostgreSQL', (
       /** The writer's own snapshot as PostgreSQL reports it, without its txid made visible. */
       readonly raw: string;
       readonly kind: 'write' | 'read';
+    }
+
+    /**
+     * Deliver responses, in order, through the SWR adapter's fenced fetcher into an SWR-shaped
+     * cache. Returns what ends up cached, every value the cache held, and whether the adapter
+     * asked for a revalidation (a concurrent response).
+     */
+    async function throughSwr(
+      deliveries: readonly { readonly value: number; readonly epoch: string | null }[],
+    ): Promise<{ cached: number | undefined; history: number[]; revalidate: () => boolean }> {
+      const cache = new Map<string, { data?: unknown }>();
+      let revalidations = 0;
+      const bridge = new SinvalSWRBridge({
+        source: { on: () => () => undefined },
+        timing: {
+          now: () => 0,
+          random: () => 0,
+          setTimeout: (fn) => {
+            fn();
+            return 0;
+          },
+          clearTimeout: () => undefined,
+        },
+      });
+      bridge.attach({
+        cache,
+        mutate: () => {
+          revalidations += 1;
+        },
+      });
+      const queue = [...deliveries];
+      const fetcher = bridge.fetcher(async () => {
+        const next = queue.shift()!;
+        return { data: next.value, epoch: next.epoch };
+      });
+      const key = ['counter'];
+      const history: number[] = [];
+      while (queue.length > 0) {
+        const value = await fetcher(key);
+        cache.set(unstable_serialize(key), { data: value });
+        history.push(value);
+      }
+      bridge.dispose();
+      return {
+        cached: history.at(-1),
+        history,
+        revalidate: () => revalidations > 0,
+      };
     }
 
     async function workload(
@@ -242,9 +292,50 @@ describe('Milestone 3 gate: client, epochs, and cutover over real PostgreSQL', (
         const naive = new EpochFence();
         naive.offer('k', parsePgSnapshot(writeRaw));
         expect(naive.offer('k', parseEpoch(readEpoch))).toBe('accept'); // value 1 -> 0: regression
+
+        // The same through the SWR adapter's fenced fetcher: the mutation result arrives first.
+        const exactSwr = await throughSwr([
+          { value: written, epoch: writeEpoch },
+          { value: read, epoch: readEpoch },
+        ]);
+        expect(exactSwr.cached).toBe(1);
+        const naiveSwr = await throughSwr([
+          { value: written, epoch: `e1:${writeRaw}` },
+          { value: read, epoch: readEpoch },
+        ]);
+        expect(naiveSwr.cached).toBe(0); // regression
       } finally {
         w.release();
         r.release();
+      }
+    });
+
+    it('through the SWR adapter: over 50 delivery orders the cache never decreases and converges', async () => {
+      const schema = await db.createIsolatedSchema();
+      const { responses, final } = await workload(schema, 29);
+      const c = await db.pool.connect();
+      try {
+        for (let seed = 1; seed <= 50; seed++) {
+          const rand = seededRandom(seed);
+          const order = [...responses].sort(() => rand() - 0.5);
+          const { history, revalidate } = await throughSwr(order);
+          for (let i = 1; i < history.length; i++) {
+            expect(history[i]).toBeGreaterThanOrEqual(history[i - 1]!);
+          }
+          let cached = history.at(-1);
+          if (revalidate()) {
+            // What SWR does on the adapter's mutate(key): fetch again. A read now sees both.
+            const fresh = await repeatableRead(c, async () => ({
+              value: (await c.query<{ value: number }>(`SELECT value FROM "${schema}".counter`))
+                .rows[0]!.value,
+              epoch: (await readSinvalEpoch(c)).epoch,
+            }));
+            cached = (await throughSwr([...order, fresh])).cached;
+          }
+          expect(cached).toBe(final);
+        }
+      } finally {
+        c.release();
       }
     });
 

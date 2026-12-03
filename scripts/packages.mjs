@@ -17,6 +17,8 @@ export const PUBLISHED = [
   'react-query',
   'vue-query',
   'standalone',
+  'rtk-query',
+  'swr',
 ];
 
 export function readManifest(dir) {
