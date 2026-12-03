@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { getRequestListener } from '@hono/node-server';
+import { resolveConfig, startStandalone } from '@sinvaljs/standalone';
 import Fastify from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -23,7 +24,6 @@ import {
   type SinvalHubEvent,
   type SinvalSink,
 } from '@sinvaljs/server';
-import type { Client } from 'pg';
 import { seededRandom } from './reference-subscriber.js';
 import { SseTestClient } from './sse-client.js';
 import { startTestPostgres, type TestPostgresHarness } from './test-db.js';
@@ -37,23 +37,28 @@ const ws = (workspaceId: string) => encodeScopeKey('workspace', { workspaceId })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * The gate runs once per HTTP adapter: `@sinvaljs/fastify`, and `createSinvalHandler` (the Web
+ * The gate runs once per HTTP adapter: `@sinvaljs/fastify`, `createSinvalHandler` (the Web
  * `Request`/`Response` handler) served by `@hono/node-server`, the usual way to run a fetch
- * handler on Node.
+ * handler on Node, and `@sinvaljs/standalone` (ADR-009). The standalone run is black-box on the
+ * application side, as a Python or Go backend would use it: hints and revocations come from the
+ * SQL functions, principals from forward auth, and scopes from a SQL authorization function.
  */
-const ADAPTERS = ['fastify', 'web'] as const;
+const ADAPTERS = ['fastify', 'web', 'standalone'] as const;
 type Adapter = (typeof ADAPTERS)[number];
 
 interface Stack {
+  readonly adapter: Adapter;
   readonly schema: string;
   readonly relay: SinvalPgRelay;
-  readonly relayClient: Client;
   readonly hub: SinvalHub;
   /** The Web handler itself (web adapter only), for driving a response in process. */
   readonly handler: ((request: Request) => Promise<Response>) | null;
   readonly baseUrl: string;
   readonly events: SinvalHubEvent[];
-  /** Resolves pending authorizations; tests can hold them to open race windows. */
+  /**
+   * Holds pending authorizations until it resolves (after they read memberships); tests use it
+   * to open race windows.
+   */
   authorizeGate: Promise<void> | null;
   url(scopes: readonly string[]): string;
   open(
@@ -100,6 +105,9 @@ describe('Milestone 2 gate: SSE hub over real PostgreSQL, through each HTTP adap
     );
 
     const events: SinvalHubEvent[] = [];
+    if (adapter === 'standalone') {
+      return startStandaloneStack(schema, txidSpan, events, options);
+    }
 
     const hub = new SinvalHub({
       executor: db.pool,
@@ -186,9 +194,9 @@ describe('Milestone 2 gate: SSE hub over real PostgreSQL, through each HTTP adap
     }
 
     const stack: Stack = {
+      adapter,
       schema,
       relay,
-      relayClient,
       hub,
       handler,
       baseUrl: address,
@@ -226,6 +234,139 @@ describe('Milestone 2 gate: SSE hub over real PostgreSQL, through each HTTP adap
     return stack;
   }
 
+  /**
+   * The standalone service, driven as a non-Node backend would drive it. Authorization runs
+   * `sinval_allowed_scopes` on its own pool; the test's gate is a shared advisory lock that the
+   * function takes after reading memberships, so holding it exclusively holds authorization at
+   * exactly the point the in-process authorizer awaits `authorizeGate`.
+   */
+  async function startStandaloneStack(
+    schema: string,
+    txidSpan: bigint,
+    events: SinvalHubEvent[],
+    options: Parameters<typeof startStackFor>[1] = {},
+  ): Promise<Stack> {
+    const gateKey = `hashtext('${schema}:authorize-gate')`;
+    await db.pool.query(`
+      CREATE FUNCTION "${schema}".sinval_allowed_scopes(tenant text, principal text, requested text[])
+      RETURNS text[] LANGUAGE plpgsql AS $fn$
+      DECLARE
+        allowed text[];
+      BEGIN
+        SELECT coalesce(array_agg("${schema}".sinval_scope_key('workspace',
+                 jsonb_build_object('workspaceId', m.workspace_id))), '{}')
+          INTO allowed
+          FROM "${schema}".memberships m
+         WHERE m.tenant_id = tenant AND m.principal_id = principal;
+        PERFORM pg_advisory_lock_shared(${gateKey});
+        PERFORM pg_advisory_unlock_shared(${gateKey});
+        RETURN ARRAY(SELECT unnest(requested) INTERSECT SELECT unnest(allowed));
+      END
+      $fn$`);
+
+    // Forward auth: the application answers who the request is.
+    const authServer = createServer((req, res) => {
+      const tenantId = req.headers['x-tenant'];
+      const principalId = req.headers['x-principal'];
+      if (typeof tenantId !== 'string' || typeof principalId !== 'string') {
+        res.writeHead(401).end();
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ tenantId, principalId }));
+    });
+    await new Promise<void>((resolve) => authServer.listen(0, '127.0.0.1', resolve));
+    const authUrl = `http://127.0.0.1:${(authServer.address() as AddressInfo).port}/whoami`;
+
+    const service = await startStandalone(
+      resolveConfig(
+        {},
+        {
+          SINVAL_DATABASE_URL: db.connectionString,
+          SINVAL_SCHEMA: schema,
+          SINVAL_AUTH_MODE: 'forward',
+          SINVAL_FORWARD_AUTH_URL: authUrl,
+          SINVAL_FORWARD_AUTH_HEADERS: 'x-tenant,x-principal',
+          SINVAL_HOST: '127.0.0.1',
+          SINVAL_PORT: '0',
+          SINVAL_TXID_SPAN: String(txidSpan),
+        },
+      ),
+      {
+        logger: false,
+        startRelay: options.autoRelay ?? true,
+        hub: {
+          heartbeatMs: 200,
+          replayPageSize: 7,
+          onEvent: (e) => events.push(e),
+          ...options.hub,
+        },
+        relay: {
+          useAdvisoryLock: false,
+          minPollMs: 5,
+          maxPollMs: 20,
+          pageSize: 5,
+          maintenanceIntervalMs: null,
+        },
+      },
+    );
+
+    const gateClient = await db.createSessionClient();
+    let gate: Promise<void> | null = null;
+    let gateLocked: Promise<unknown> = Promise.resolve();
+    const address = service.url;
+    const stack: Stack = {
+      adapter: 'standalone',
+      schema,
+      relay: service.relay,
+      hub: service.hub,
+      handler: null,
+      baseUrl: address,
+      events,
+      get authorizeGate() {
+        return gate;
+      },
+      set authorizeGate(value) {
+        gate = value;
+        if (value !== null) {
+          gateLocked = gateClient.query(`SELECT pg_advisory_lock(${gateKey})`);
+          void value.then(() => gateClient.query(`SELECT pg_advisory_unlock(${gateKey})`));
+        }
+      },
+      url: (scopes) =>
+        `${address}/sinval/events?${scopes.map((sc) => `scope=${encodeURIComponent(sc)}`).join('&')}`,
+      open: async (tenantId, principalId, scopes, lastEventId = null) => {
+        await gateLocked;
+        return SseTestClient.open(stack.url(scopes), {
+          headers: { 'x-tenant': tenantId, 'x-principal': principalId },
+          lastEventId,
+        });
+      },
+      emit: async (tenantId, workspaceId, entityId, tx) => {
+        await (tx ?? db.pool).query(
+          `SELECT "${schema}".sinval_emit_hint($1, 'workspace', $2::jsonb, 'item.changed', $3)`,
+          [tenantId, JSON.stringify({ workspaceId }), entityId],
+        );
+      },
+      grant: async (tenantId, principalId, workspaceId) => {
+        await db.pool.query(
+          `INSERT INTO "${schema}".memberships VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+          [tenantId, principalId, workspaceId],
+        );
+      },
+      stop: async () => {
+        await service.stop();
+        await gateClient.end();
+        await new Promise<void>((resolve) => {
+          authServer.close(() => {
+            resolve();
+          });
+        });
+      },
+    };
+    return stack;
+  }
+
   /** Revoke `workspaceId` (or every scope) for a principal in one transaction, as an app would. */
   async function revoke(
     s: Stack,
@@ -239,15 +380,16 @@ describe('Milestone 2 gate: SSE hub over real PostgreSQL, through each HTTP adap
           WHERE tenant_id = $1 AND principal_id = $2 AND ($3::text IS NULL OR workspace_id = $3)`,
         [tenantId, principalId, workspaceId],
       );
-      await emitRevocation(
-        tx,
-        {
+      const scopeKey = workspaceId === null ? SINVAL_ALL_SCOPES : ws(workspaceId);
+      if (s.adapter === 'standalone') {
+        await tx.query(`SELECT "${s.schema}".sinval_emit_revocation($1, $2, $3)`, [
           tenantId,
           principalId,
-          scopeKey: workspaceId === null ? SINVAL_ALL_SCOPES : ws(workspaceId),
-        },
-        { schema: s.schema },
-      );
+          scopeKey,
+        ]);
+      } else {
+        await emitRevocation(tx, { tenantId, principalId, scopeKey }, { schema: s.schema });
+      }
     });
   }
 
@@ -366,11 +508,18 @@ describe('Milestone 2 gate: SSE hub over real PostgreSQL, through each HTTP adap
           release = r;
         });
         const opening = s.open('tenant-a', 'alice', [ws('ws-1')]);
+        let settled = false;
+        void opening.then(() => {
+          settled = true;
+        });
         // Wait until authorization has read the (still present) membership.
         await sleep(150);
         await revoke(s, 'tenant-a', 'alice', 'ws-1');
         await s.emit('tenant-a', 'ws-1', 'must-not-arrive');
         await s.relay.tickOnce();
+        await sleep(50);
+        // The window really opened: authorization was still held when the revocation was relayed.
+        expect(settled).toBe(false);
         release();
 
         const alice = await opening;

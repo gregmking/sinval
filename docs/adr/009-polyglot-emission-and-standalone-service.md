@@ -91,6 +91,10 @@ rejects unknown event types, an event used with another scope, an entity ID on a
 (`entries`) or a Standard JSON Schema; for other libraries they are left unchecked and the sync
 says so. Parameter values stay TypeScript-only.
 
+Response epochs (ADR-005) are recovered fully: `sinval_epoch()` computes the `X-Sinval-Epoch`
+value for the calling transaction as `readSinvalEpoch` does, `NULL` under `READ COMMITTED`, and a
+property test over held-open and interleaved transactions holds the two to the same output.
+
 ### 5. The trigger helper is a convenience with stated costs
 
 `sinval_hint_on_change` creates an `AFTER INSERT OR UPDATE OR DELETE ... FOR EACH ROW` trigger.
@@ -147,7 +151,14 @@ source, so the package and the image can't drift.
 
 **Operations.** `/health`; Prometheus metrics (connections, ticks, lag behind commit, evictions,
 resyncs); graceful shutdown that ends SSE streams before closing the server; a read-only mode
-that serves and relays but never runs partition maintenance.
+that serves and relays but never runs partition maintenance, and refuses to start without an
+installed outbox.
+
+**Examples.** Django REST Framework and Go (`pgx`, no ORM) apps in `examples/polyglot` emit from
+SQL, set epochs with `sinval_epoch()`, answer the service's forward auth and authorize scopes
+with an SQL function. CI runs one end-to-end script against each, with the service built from
+the workspace rather than the published image: the image installs the same package at release,
+and a pull request can't use an image that doesn't exist yet.
 
 ## Consequences
 

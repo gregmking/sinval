@@ -164,6 +164,16 @@ export async function ensureSinvalSchema(
     ON CONFLICT (id) DO NOTHING
   `);
 
+  // Until a relay has run, the outbox's history starts here. Without this, the first leader
+  // starts from whatever snapshot is current when it takes the lock, and skips everything
+  // committed before: hints emitted before any relay ran, and hints for clients that connected
+  // to a hub before its relay became leader.
+  await executor.query(`
+    UPDATE "${schema}"."sinval_meta"
+    SET leader_snapshot = pg_current_snapshot(), updated_at = now()
+    WHERE id = 1 AND leader_snapshot IS NULL
+  `);
+
   // Maps wall-clock time to txid so retention can be configured in time units (ADR-003).
   await executor.query(`
     CREATE TABLE IF NOT EXISTS "${schema}"."sinval_txid_clock" (

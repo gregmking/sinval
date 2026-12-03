@@ -171,10 +171,13 @@ npm install @sinvaljs/core @sinvaljs/client @sinvaljs/vue-query @tanstack/vue-qu
 | [`@sinvaljs/react-query`](packages/react-query)       | The above, plus a React provider and hooks                                                   |
 | [`@sinvaljs/vue-query`](packages/vue-query)           | The above, plus a Vue plugin and composables                                                 |
 | [`@sinvaljs/broker-redis`](packages/broker-redis)     | Fan-out to several server instances through a Redis/Valkey stream                            |
+| [`@sinvaljs/standalone`](packages/standalone)         | The relay, hub and SSE route as a service (npm CLI or container image), for any backend      |
 
 Backend not in Node.js? Hints can be emitted from SQL in any language's transaction
 (`SELECT sinval_emit_hint(...)`), with scope keys that match the TypeScript contract byte for
-byte; see [Emitting hints from SQL](docs/sql.md).
+byte; see [Emitting hints from SQL](docs/sql.md). Run
+[`@sinvaljs/standalone`](packages/standalone) beside your app to serve the hint stream, as the
+[Django and Go examples](examples/polyglot) do.
 
 No TanStack Query? `@sinvaljs/client` exports `SinvalInvalidator` (coalesced, jittered
 invalidation batches) and `EpochGuard` (drop responses older than what is shown), the
@@ -207,7 +210,8 @@ checked by hand today.
 
 - **Getting started:** the [quick start](docs/quickstart.md) and its
   [example code](examples/quickstart).
-- **Other backend languages:** [emitting hints from SQL](docs/sql.md).
+- **Other backend languages:** [emitting hints from SQL](docs/sql.md), the
+  [standalone service](packages/standalone), and [Django and Go examples](examples/polyglot).
 - **Design:** [architecture decision records](docs/adr/) ADR-001 to ADR-009, covering
   contentless hints, the snapshot-diff outbox, partitioning and retention, hub isolation and
   revocation, client coalescing and epoch fencing, Redis fan-out, the stream-to-database cutover,

@@ -101,6 +101,93 @@ jobs:
           # More seeds than the local default for the randomized I-1 runs.
           SINVAL_TEST_SEEDS: 1,2,3,5,7,11,13,42,99,123
 
+  polyglot-examples:
+    # The Django and Go examples, end to end against PostgreSQL and @sinvaljs/standalone: a member
+    # gets hints written by SQL in the app's own transactions, a non-member is refused, and removing
+    # a member revokes the open stream. Runs the workspace build of the service; the image is built
+    # from the same package at release.
+    name: Polyglot example (${{ matrix.app }}) end to end
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [django, go]
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: sinval
+          POSTGRES_PASSWORD: sinval_ci_password
+          POSTGRES_DB: sinval
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sinval -d sinval"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    env:
+      DATABASE_URL: postgres://sinval:sinval_ci_password@127.0.0.1:5432/sinval
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Install the outbox and functions, then the example schema
+        run: |
+          node packages/pg/dist/bin.js schema ensure
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f examples/polyglot/schema.sql
+      - if: matrix.app == 'django'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - if: matrix.app == 'django'
+        name: Start the Django app
+        working-directory: examples/polyglot/django
+        run: |
+          pip install -r requirements.txt
+          nohup python manage.py runserver 127.0.0.1:8000 --noreload > "$RUNNER_TEMP/app.log" 2>&1 &
+      - if: matrix.app == 'go'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: examples/polyglot/go/go.mod
+          cache: false
+      - if: matrix.app == 'go'
+        name: Start the Go app
+        working-directory: examples/polyglot/go
+        run: |
+          go mod tidy
+          cat go.sum
+          go build -o "$RUNNER_TEMP/app" .
+          nohup "$RUNNER_TEMP/app" > "$RUNNER_TEMP/app.log" 2>&1 &
+      - name: Start @sinvaljs/standalone
+        env:
+          SINVAL_DATABASE_URL: ${{ env.DATABASE_URL }}
+          SINVAL_AUTH_MODE: forward
+          SINVAL_FORWARD_AUTH_URL: http://127.0.0.1:8000/whoami
+          SINVAL_FORWARD_AUTH_HEADERS: x-demo-user
+          SINVAL_WAKEUP: notify
+          SINVAL_PORT: '8080'
+        run: nohup node packages/standalone/dist/bin.js > "$RUNNER_TEMP/sinval.log" 2>&1 &
+      - name: Wait for both
+        run: |
+          for url in http://127.0.0.1:8000/whoami http://127.0.0.1:8080/health; do
+            for i in $(seq 1 60); do curl -s -o /dev/null "$url" && break; sleep 1; done
+            curl -s -o /dev/null "$url"
+          done
+      - run: node examples/polyglot/e2e.mjs
+        env:
+          APP_URL: http://127.0.0.1:8000
+          SINVAL_URL: http://127.0.0.1:8080
+      - if: failure()
+        name: Logs
+        run: cat "$RUNNER_TEMP/app.log" "$RUNNER_TEMP/sinval.log"
+
   tla-model-check:
     name: TLA+ model check (TLC)
     # Exhaustive at small bounds (spec/sinval.cfg). Larger bounds run as a non-blocking random
