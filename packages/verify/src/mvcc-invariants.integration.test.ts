@@ -486,7 +486,9 @@ describe('Real PostgreSQL MVCC, retention, and RLS invariants', () => {
       sessionClient: relayClient,
       schema,
       maintenanceIntervalMs: null,
-      onTick: (t) => ticks.push(t),
+      onTick: (t) => {
+        ticks.push(t);
+      },
     });
     try {
       await relay.initializeCursor();
