@@ -1,6 +1,6 @@
 {
   "name": "@sinvaljs/rtk-query",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "RTK Query adapter for sinval: committed PostgreSQL changes invalidate the RTK Query tags that depend on them.",
   "keywords": [
     "postgresql",

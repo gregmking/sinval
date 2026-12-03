@@ -183,12 +183,27 @@ describe('Milestone 3 gate: client, epochs, and cutover over real PostgreSQL', (
     }
 
     it('epoch order agrees with data order for every pair of responses', async () => {
-      const schema = await db.createIsolatedSchema();
-      const { responses, final } = await workload(schema, 11);
-      expect(final).toBe(30);
-      expect(responses.every((r) => r.epoch !== null)).toBe(true);
       let older = 0;
       let concurrent = 0;
+      // Whether the noise writers overlap enough to make some pair concurrent depends on timing,
+      // so run more workloads (each checked in full) until one does, up to a bound.
+      for (const seed of [11, 12, 13, 14, 15]) {
+        if (concurrent > 0) break;
+        const schema = await db.createIsolatedSchema();
+        const { responses, final } = await workload(schema, seed);
+        expect(final).toBe(30);
+        expect(responses.every((r) => r.epoch !== null)).toBe(true);
+        ({ older, concurrent } = checkPairs(responses, older, concurrent));
+      }
+      expect(older).toBeGreaterThan(100);
+      expect(concurrent).toBeGreaterThan(0); // The noise writers make the order genuinely partial.
+    });
+
+    function checkPairs(
+      responses: readonly Response[],
+      older: number,
+      concurrent: number,
+    ): { older: number; concurrent: number } {
       for (const a of responses) {
         for (const b of responses) {
           const order = compareSnapshots(parseEpoch(a.epoch)!, parseEpoch(b.epoch)!);
@@ -202,9 +217,8 @@ describe('Milestone 3 gate: client, epochs, and cutover over real PostgreSQL', (
           }
         }
       }
-      expect(older).toBeGreaterThan(100);
-      expect(concurrent).toBeGreaterThan(0); // The noise writers make the order genuinely partial.
-    });
+      return { older, concurrent };
+    }
 
     it('over 50 delivery orders the fenced cache never decreases and converges to the database', async () => {
       const schema = await db.createIsolatedSchema();

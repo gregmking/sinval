@@ -32,6 +32,9 @@
       "path": "../broker-redis"
     },
     {
+      "path": "../standalone"
+    },
+    {
       "path": "../rtk-query"
     },
     {

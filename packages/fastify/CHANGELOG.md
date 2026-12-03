@@ -1,0 +1,16 @@
+# @sinvaljs/fastify
+
+## 0.3.0
+
+### Patch Changes
+
+- Updated dependencies [549cad7]
+  - @sinvaljs/core@0.3.0
+  - @sinvaljs/server@0.3.0
+
+## 0.2.0
+
+### Patch Changes
+
+- @sinvaljs/server@0.2.0
+  - @sinvaljs/core@0.2.0

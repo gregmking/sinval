@@ -36,6 +36,9 @@
     },
     {
       "path": "./packages/verify"
+    },
+    {
+      "path": "./packages/standalone"
     }
   ]
 }

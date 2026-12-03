@@ -62,6 +62,22 @@ function emitItem(
   );
 }
 
+/** The same hint as `emitItem`, through `sinval_emit_hint` (ADR-009). */
+async function emitItemSql(
+  executor: QueryExecutor,
+  schema: string,
+  entityId: string,
+  wakeup: 'poll' | 'notify' = 'poll',
+): Promise<{ txid: bigint }> {
+  const res = await executor.query<{ txid: string }>(
+    `SELECT pg_current_xact_id()::text AS txid
+     FROM "${schema}".sinval_emit_hint('t-a', 'workspace', '{"workspaceId": "ws-1"}',
+                                       'item.changed', $1, $2)`,
+    [entityId, wakeup === 'notify' ? 'sinval_wake' : null],
+  );
+  return { txid: BigInt(res.rows[0]!.txid) };
+}
+
 function tickRows(ticks: readonly SinvalTick[]): SinvalOutboxRow[] {
   return ticks.flatMap((t) => (t.kind === 'page' ? [...t.rows] : []));
 }
@@ -223,110 +239,114 @@ describe('Real PostgreSQL MVCC, retention, and RLS invariants', () => {
     }
   });
 
-  for (const seed of SEEDS) {
-    for (const wakeup of ['poll', 'notify'] as const) {
-      it(`Invariant I-1 [seed ${seed}, ${wakeup}]: zero lost events under inverted commit order and mid-stream reconnects`, async () => {
-        const rand = seededRandom(seed * 7919 + (wakeup === 'poll' ? 1 : 2));
-        const schema = await db.createIsolatedSchema();
-        await ensureSinvalSchema(db.pool, { schema, txidSpan: 50n, aheadPartitions: 6 });
+  const I1_CASES = SEEDS.flatMap((seed) =>
+    (['poll', 'notify'] as const).flatMap((wakeup) =>
+      (['ts', 'sql'] as const).map((emitter) => ({ seed, wakeup, emitter })),
+    ),
+  );
+  for (const { seed, wakeup, emitter } of I1_CASES) {
+    it(`Invariant I-1 [seed ${seed}, ${wakeup}, ${emitter} emit]: zero lost events under inverted commit order and mid-stream reconnects`, async () => {
+      const emit = emitter === 'ts' ? emitItem : emitItemSql;
+      const rand = seededRandom(seed * 7919 + (wakeup === 'poll' ? 1 : 2));
+      const schema = await db.createIsolatedSchema();
+      await ensureSinvalSchema(db.pool, { schema, txidSpan: 50n, aheadPartitions: 6 });
 
-        const relayClient = await db.createSessionClient();
-        const steady = new ReferenceSubscriber(await getCurrentSnapshot(db.pool));
-        // Chaos has its own PRNG so its sequence does not depend on writer timing, and always drops
-        // on the third live frame so every run exercises at least one mid-stream reconnect.
-        const chaosRand = seededRandom(seed * 104729 + (wakeup === 'poll' ? 3 : 4));
-        let liveFrames = 0;
-        const flaky = new ReferenceSubscriber(
-          await getCurrentSnapshot(db.pool),
-          () => ++liveFrames === 3 || chaosRand() < 0.15,
-        );
-        const relay = new SinvalPgRelay({
-          sessionClient: relayClient,
-          schema,
-          wakeup,
-          minPollMs: 5,
-          maxPollMs: 20,
-          pageSize: 4,
-          txidSpan: 50n,
-          aheadPartitions: 6,
-          useAdvisoryLock: true,
-          onTick: (tick) => {
-            steady.onTick(tick);
-            flaky.onTick(tick);
-          },
-          onError: (err) => {
-            throw err;
-          },
-        });
-        await relay.initializeCursor();
-        await relay.start();
-
-        const committed = new Set<string>();
-        const aborted = new Set<string>();
-        const commitOrder: bigint[] = [];
-        let reconnecting = true;
-        const reconnector = (async () => {
-          while (reconnecting) {
-            await sleep(5 + Math.floor(rand() * 30));
-            await flaky.reconnect(db.pool, schema);
-          }
-        })();
-
-        try {
-          const writers = Array.from({ length: 40 }, async (_, idx) => {
-            const client = await db.pool.connect();
-            const entityId = `w-${idx}`;
-            try {
-              await sleep(Math.floor(rand() * 40));
-              await client.query('BEGIN');
-              const { txid } = await emitItem(client, schema, entityId, wakeup);
-              await sleep(Math.floor(rand() * 120));
-              if (rand() < 0.15) {
-                await client.query('ROLLBACK');
-                aborted.add(entityId);
-              } else {
-                await client.query('COMMIT');
-                committed.add(entityId);
-                commitOrder.push(txid);
-              }
-            } finally {
-              client.release();
-            }
-          });
-          await Promise.all(writers);
-          await sleep(60);
-          await relay.stop();
-          await relay.tickOnce();
-          reconnecting = false;
-          await reconnector;
-          await flaky.reconnect(db.pool, schema);
-
-          // The adversarial condition actually happened: some later-committed tx had a lower txid.
-          const inversions = commitOrder.filter((txid, i) =>
-            commitOrder.slice(i + 1).some((t) => t < txid),
-          );
-          expect(inversions.length).toBeGreaterThan(0);
-
-          for (const sub of [steady, flaky]) {
-            for (const id of committed) {
-              expect(sub.deliveredCounts.has(id), `${id} missing`).toBe(true);
-            }
-            for (const id of aborted) {
-              expect(sub.deliveredCounts.has(id)).toBe(false);
-            }
-            expect(sub.resyncCount).toBe(0);
-          }
-          // Exactly once without disconnects; at-least-once (no loss) with them.
-          expect(steady.duplicateCount).toBe(0);
-          expect(steady.deliveredCounts.size).toBe(committed.size);
-          expect(flaky.disconnects).toBeGreaterThan(0);
-        } finally {
-          reconnecting = false;
-          await relay.stop();
-          await relayClient.end();
-        }
+      const relayClient = await db.createSessionClient();
+      const steady = new ReferenceSubscriber(await getCurrentSnapshot(db.pool));
+      // Chaos has its own PRNG so its sequence does not depend on writer timing, and always drops
+      // on the third live frame so every run exercises at least one mid-stream reconnect.
+      const chaosRand = seededRandom(seed * 104729 + (wakeup === 'poll' ? 3 : 4));
+      let liveFrames = 0;
+      const flaky = new ReferenceSubscriber(
+        await getCurrentSnapshot(db.pool),
+        () => ++liveFrames === 3 || chaosRand() < 0.15,
+      );
+      const relay = new SinvalPgRelay({
+        sessionClient: relayClient,
+        schema,
+        wakeup,
+        minPollMs: 5,
+        maxPollMs: 20,
+        pageSize: 4,
+        txidSpan: 50n,
+        aheadPartitions: 6,
+        useAdvisoryLock: true,
+        onTick: (tick) => {
+          steady.onTick(tick);
+          flaky.onTick(tick);
+        },
+        onError: (err) => {
+          throw err;
+        },
       });
-    }
+      await relay.initializeCursor();
+      await relay.start();
+
+      const committed = new Set<string>();
+      const aborted = new Set<string>();
+      const commitOrder: bigint[] = [];
+      let reconnecting = true;
+      const reconnector = (async () => {
+        while (reconnecting) {
+          await sleep(5 + Math.floor(rand() * 30));
+          await flaky.reconnect(db.pool, schema);
+        }
+      })();
+
+      try {
+        const writers = Array.from({ length: 40 }, async (_, idx) => {
+          const client = await db.pool.connect();
+          const entityId = `w-${idx}`;
+          try {
+            await sleep(Math.floor(rand() * 40));
+            await client.query('BEGIN');
+            const { txid } = await emit(client, schema, entityId, wakeup);
+            await sleep(Math.floor(rand() * 120));
+            if (rand() < 0.15) {
+              await client.query('ROLLBACK');
+              aborted.add(entityId);
+            } else {
+              await client.query('COMMIT');
+              committed.add(entityId);
+              commitOrder.push(txid);
+            }
+          } finally {
+            client.release();
+          }
+        });
+        await Promise.all(writers);
+        await sleep(60);
+        await relay.stop();
+        await relay.tickOnce();
+        reconnecting = false;
+        await reconnector;
+        await flaky.reconnect(db.pool, schema);
+
+        // The adversarial condition actually happened: some later-committed tx had a lower txid.
+        const inversions = commitOrder.filter((txid, i) =>
+          commitOrder.slice(i + 1).some((t) => t < txid),
+        );
+        expect(inversions.length).toBeGreaterThan(0);
+
+        for (const sub of [steady, flaky]) {
+          for (const id of committed) {
+            expect(sub.deliveredCounts.has(id), `${id} missing`).toBe(true);
+          }
+          for (const id of aborted) {
+            expect(sub.deliveredCounts.has(id)).toBe(false);
+          }
+          expect(sub.resyncCount).toBe(0);
+        }
+        // Exactly once without disconnects; at-least-once (no loss) with them.
+        expect(steady.duplicateCount).toBe(0);
+        expect(steady.deliveredCounts.size).toBe(committed.size);
+        expect(flaky.disconnects).toBeGreaterThan(0);
+      } finally {
+        reconnecting = false;
+        await relay.stop();
+        await relayClient.end();
+      }
+    });
   }
 
   it('Invariant I-2: an open emitting transaction blocks neither partition creation nor other writers; interrupted detaches are finalized', async () => {
@@ -580,8 +600,9 @@ describe('Real PostgreSQL MVCC, retention, and RLS invariants', () => {
       minPollMs: 2,
       maxPollMs: 5,
       txidSpan: span,
-      // 80 txids of runway, topped up at half: room for a slow tick on a busy CI runner.
-      aheadPartitions: 8,
+      // 160 txids of runway, topped up at half: room for a few slow ticks on a busy CI runner
+      // (80 was not always enough on GitHub's runners).
+      aheadPartitions: 16,
       maintenanceIntervalMs: 3_600_000,
       onTick: () => undefined,
       onEvent: (e) => events.push(e),
@@ -592,9 +613,9 @@ describe('Real PostgreSQL MVCC, retention, and RLS invariants', () => {
     await relay.start();
     try {
       await sleep(50);
-      // 240 emits use the 80-txid runway three times over, so they only succeed if the relay
+      // 480 emits use the 160-txid runway three times over, so they only succeed if the relay
       // tops it up repeatedly.
-      for (let i = 0; i < 240; i++) {
+      for (let i = 0; i < 480; i++) {
         await emitItem(db.pool, schema, `kept-${i}`);
         await sleep(3);
       }

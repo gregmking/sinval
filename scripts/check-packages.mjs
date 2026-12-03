@@ -4,7 +4,8 @@
 //   3. a fresh project installs the tarballs with npm, imports every package, and typechecks the
 //      examples (examples/quickstart, vue, rtk-query and swr) against them, so the documented code
 //      cannot drift;
-//   4. the React and Vue bindings share one copy of @tanstack/query-core with the bridge.
+//   4. the React and Vue bindings share one copy of @tanstack/query-core with the bridge;
+//   5. the `sinval` and `sinval-standalone` CLIs run from their bins, and the scope-key vectors resolve through the exports.
 // Run after `pnpm build`.
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -105,5 +106,18 @@ if (distinct.size !== 1) {
 }
 console.log('\n@tanstack/query-core: one copy, shared by the bridge, React and Vue');
 run('node', ['--experimental-strip-types', '--no-warnings', 'smoke.ts'], { cwd: app });
+
+// The CLI installed as a bin, and the conformance vectors reachable through the package exports.
+run('npx', ['sinval', '--help'], { cwd: app });
+run('npx', ['sinval-standalone', '--help'], { cwd: app });
+writeFileSync(
+  path.join(app, 'vectors.mjs'),
+  [
+    "import v from '@sinvaljs/core/conformance/scope-key-vectors.json' with { type: 'json' };",
+    "if (v.vectors.length === 0) throw new Error('no vectors');",
+    'console.log(`scope-key vectors: ${v.vectors.length}`);',
+  ].join('\n') + '\n',
+);
+run('node', ['vectors.mjs'], { cwd: app });
 rmSync(work, { recursive: true, force: true });
 console.log(`\nAll ${packs.length} packages packed, linted and installed cleanly.`);

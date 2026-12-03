@@ -1,0 +1,230 @@
+{
+  "description": "Scope-key conformance vectors: every implementation of the canonical scope key (encodeScopeKey in @sinvaljs/core, sinval_scope_key in SQL, and any other language) must produce `key` from `scope` and `params`, and reject every name in `invalidScopeNames`. Canonical form: the scope name; then, if there are parameters, \":\" and name=value pairs joined by \"&\", sorted by parameter name in UTF-16 code unit order, with names and values percent-encoded as encodeURIComponent does (UTF-8, everything but A-Z a-z 0-9 - _ . ! ~ * ' ( ) encoded, uppercase hex). Values are strings, booleans (true/false) or integers within ±(2^53 - 1) rendered in plain decimal.",
+  "vectors": [
+    {
+      "name": "no parameters",
+      "scope": "workspace",
+      "params": {},
+      "key": "workspace"
+    },
+    {
+      "name": "one parameter",
+      "scope": "project",
+      "params": {
+        "projectId": "7c4a1d3e-9b2f-4c1a-8e5d-2f6b7a9c0d1e"
+      },
+      "key": "project:projectId=7c4a1d3e-9b2f-4c1a-8e5d-2f6b7a9c0d1e"
+    },
+    {
+      "name": "parameters sorted by name",
+      "scope": "doc",
+      "params": {
+        "b": "2",
+        "a": "1",
+        "c": "3"
+      },
+      "key": "doc:a=1&b=2&c=3"
+    },
+    {
+      "name": "uppercase sorts before lowercase (code units, not a locale collation)",
+      "scope": "doc",
+      "params": {
+        "a": "x",
+        "B": "y",
+        "Z": "z"
+      },
+      "key": "doc:B=y&Z=z&a=x"
+    },
+    {
+      "name": "punctuation is not ignored when sorting",
+      "scope": "doc",
+      "params": {
+        "a_b": "1",
+        "aB": "2",
+        "ab": "3",
+        "a-b": "4",
+        "a.b": "5"
+      },
+      "key": "doc:a-b=4&a.b=5&aB=2&a_b=1&ab=3"
+    },
+    {
+      "name": "a longer name can sort first (not jsonb storage order)",
+      "scope": "doc",
+      "params": {
+        "b": "2",
+        "aa": "1",
+        "ccc": "3"
+      },
+      "key": "doc:aa=1&b=2&ccc=3"
+    },
+    {
+      "name": "reserved characters in values are percent-encoded",
+      "scope": "search",
+      "params": {
+        "q": "a&b=c/d?e#f%g+h i,j;k:l@m$n"
+      },
+      "key": "search:q=a%26b%3Dc%2Fd%3Fe%23f%25g%2Bh%20i%2Cj%3Bk%3Al%40m%24n"
+    },
+    {
+      "name": "encodeURIComponent's unreserved set is kept",
+      "scope": "search",
+      "params": {
+        "q": "AZaz09-_.!~*'()"
+      },
+      "key": "search:q=AZaz09-_.!~*'()"
+    },
+    {
+      "name": "characters outside it are encoded",
+      "scope": "search",
+      "params": {
+        "q": "\"<>[]{}|\\^`"
+      },
+      "key": "search:q=%22%3C%3E%5B%5D%7B%7D%7C%5C%5E%60"
+    },
+    {
+      "name": "UTF-8 values",
+      "scope": "search",
+      "params": {
+        "q": "café 日本 😀 👩‍💻"
+      },
+      "key": "search:q=caf%C3%A9%20%E6%97%A5%E6%9C%AC%20%F0%9F%98%80%20%F0%9F%91%A9%E2%80%8D%F0%9F%92%BB"
+    },
+    {
+      "name": "names are encoded too",
+      "scope": "doc",
+      "params": {
+        "a b": "1",
+        "a&b": "2",
+        "a=b": "3",
+        "é": "4"
+      },
+      "key": "doc:a%20b=1&a%26b=2&a%3Db=3&%C3%A9=4"
+    },
+    {
+      "name": "characters above U+FFFF sort before U+E000–U+FFFF, as UTF-16 code units do",
+      "scope": "doc",
+      "params": {
+        "�": "1",
+        "😀": "2",
+        "é": "3",
+        "": "4"
+      },
+      "key": "doc:%C3%A9=3&%F0%9F%98%80=2&%EE%80%80=4&%EF%BF%BD=1"
+    },
+    {
+      "name": "empty value",
+      "scope": "search",
+      "params": {
+        "q": ""
+      },
+      "key": "search:q="
+    },
+    {
+      "name": "empty name",
+      "scope": "doc",
+      "params": {
+        "": "x",
+        "a": "y"
+      },
+      "key": "doc:=x&a=y"
+    },
+    {
+      "name": "control characters",
+      "scope": "search",
+      "params": {
+        "q": "line\r\nnext\ttab\u0001"
+      },
+      "key": "search:q=line%0D%0Anext%09tab%01"
+    },
+    {
+      "name": "integers",
+      "scope": "page",
+      "params": {
+        "n": 42,
+        "neg": -7,
+        "zero": 0,
+        "max": 9007199254740991,
+        "min": -9007199254740991
+      },
+      "key": "page:max=9007199254740991&min=-9007199254740991&n=42&neg=-7&zero=0"
+    },
+    {
+      "name": "booleans",
+      "scope": "flags",
+      "params": {
+        "on": true,
+        "off": false
+      },
+      "key": "flags:off=false&on=true"
+    },
+    {
+      "name": "a number and the same digits as a string encode the same",
+      "scope": "page",
+      "params": {
+        "a": 5,
+        "b": "5"
+      },
+      "key": "page:a=5&b=5"
+    },
+    {
+      "name": "scope names may use letters, digits, - and _",
+      "scope": "my-Scope_2",
+      "params": {
+        "id": "1"
+      },
+      "key": "my-Scope_2:id=1"
+    },
+    {
+      "name": "longest scope name",
+      "scope": "abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "params": {
+        "id": "1"
+      },
+      "key": "abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:id=1"
+    }
+  ],
+  "invalidScopeNames": [
+    "",
+    "Project",
+    "1abc",
+    "-abc",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "has space",
+    "dot.ted",
+    "ünï"
+  ],
+  "sqlRejects": [
+    {
+      "name": "a non-integer number",
+      "params": {
+        "n": 1.5
+      }
+    },
+    {
+      "name": "an integer beyond 2^53 - 1",
+      "params": {
+        "n": 9007199254740992
+      }
+    },
+    {
+      "name": "null",
+      "params": {
+        "n": null
+      }
+    },
+    {
+      "name": "an object",
+      "params": {
+        "n": {
+          "x": 1
+        }
+      }
+    },
+    {
+      "name": "an array",
+      "params": {
+        "n": [1]
+      }
+    }
+  ]
+}

@@ -62,3 +62,16 @@ export {
 } from './relay.js';
 
 export { readSinvalEpoch, type SinvalEpochResult } from './epoch.js';
+
+export { ensureSinvalFunctions, sinvalFunctionsSql } from './sql-functions.js';
+
+export {
+  contractRows,
+  scopeParamNames,
+  syncSinvalContract,
+  type SinvalContractRows,
+  type SinvalContractSyncResult,
+} from './contract-sync.js';
+
+/** The `sinval` CLI's entry point (`sinval schema ensure`, `sinval contract sync`), for tests and scripts. */
+export { main as runSinvalCli } from './cli.js';

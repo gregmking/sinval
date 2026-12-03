@@ -163,7 +163,7 @@ npm install @sinvaljs/core @sinvaljs/client @sinvaljs/vue-query @tanstack/vue-qu
 | Package                                               | What it does                                                                                 |
 | :---------------------------------------------------- | :------------------------------------------------------------------------------------------- |
 | [`@sinvaljs/core`](packages/core)                     | Contract, scope keys, SSE wire format, cursors and epochs                                    |
-| [`@sinvaljs/pg`](packages/pg)                         | Emit hints in your transactions; the relay; outbox partitions and retention                  |
+| [`@sinvaljs/pg`](packages/pg)                         | Emit hints in your transactions (TypeScript or SQL); the relay; partitions and retention     |
 | [`@sinvaljs/server`](packages/server)                 | The SSE hub, and a Web `Request`/`Response` handler                                          |
 | [`@sinvaljs/fastify`](packages/fastify)               | Fastify 5 route for the hub                                                                  |
 | [`@sinvaljs/client`](packages/client)                 | fetch-based SSE client with resume, backoff and auth refresh                                 |
@@ -173,6 +173,13 @@ npm install @sinvaljs/core @sinvaljs/client @sinvaljs/vue-query @tanstack/vue-qu
 | [`@sinvaljs/rtk-query`](packages/rtk-query)           | Redux Toolkit Query: scopes as tags, invalidated in coalesced batches                        |
 | [`@sinvaljs/swr`](packages/swr)                       | SWR: keys revalidated in coalesced batches, with optional epoch fencing                      |
 | [`@sinvaljs/broker-redis`](packages/broker-redis)     | Fan-out to several server instances through a Redis/Valkey stream                            |
+| [`@sinvaljs/standalone`](packages/standalone)         | The relay, hub and SSE route as a service (npm CLI or container image), for any backend      |
+
+Backend not in Node.js? Hints can be emitted from SQL in any language's transaction
+(`SELECT sinval_emit_hint(...)`), with scope keys that match the TypeScript contract byte for
+byte; see [Emitting hints from SQL](docs/sql.md). Run
+[`@sinvaljs/standalone`](packages/standalone) beside your app to serve the hint stream, as the
+[Django and Go examples](examples/polyglot) do.
 
 No TanStack Query? [`@sinvaljs/rtk-query`](packages/rtk-query) and
 [`@sinvaljs/swr`](packages/swr) connect hints to RTK Query and SWR. For anything else,
@@ -187,7 +194,7 @@ ArkType).
 
 ## Status
 
-`0.1.0` is the current release, on npm under `@sinvaljs/*`. The API may change before 1.0.
+Published on npm under `@sinvaljs/*` (versions and changes in the [releases](https://github.com/gregmking/sinval/releases)). The API may change before 1.0.
 
 Known costs:
 
@@ -207,10 +214,12 @@ checked by hand today.
 
 - **Getting started:** the [quick start](docs/quickstart.md) and its
   [example code](examples/quickstart).
-- **Design:** [architecture decision records](docs/adr/) ADR-001 to ADR-008, covering
+- **Other backend languages:** [emitting hints from SQL](docs/sql.md), the
+  [standalone service](packages/standalone), and [Django and Go examples](examples/polyglot).
+- **Design:** [architecture decision records](docs/adr/) ADR-001 to ADR-009, covering
   contentless hints, the snapshot-diff outbox, partitioning and retention, hub isolation and
   revocation, client coalescing and epoch fencing, Redis fan-out, the stream-to-database cutover,
-  and the verification method.
+  the verification method, and emitting from any language.
 - **Verification:** [spec/README.md](spec/README.md) (what the TLA+ model checks, and how
   thoroughly) and the [benchmark results](benchmarks/v1-results.md).
 - **Security:** [SECURITY.md](SECURITY.md).

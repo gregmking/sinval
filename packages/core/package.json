@@ -1,6 +1,6 @@
 {
   "name": "@sinvaljs/core",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "Wire protocol, epochs, contracts and snapshot types for sinval (no runtime dependencies).",
   "keywords": [
     "postgresql",
@@ -29,12 +29,14 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./conformance/scope-key-vectors.json": "./conformance/scope-key-vectors.json",
     "./package.json": "./package.json"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
     "dist",
+    "conformance",
     "src",
     "!src/**/*.test.ts",
     "!src/**/*.test.tsx"

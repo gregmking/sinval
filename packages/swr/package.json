@@ -1,6 +1,6 @@
 {
   "name": "@sinvaljs/swr",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "SWR adapter for sinval: committed PostgreSQL changes revalidate the SWR keys that depend on them.",
   "keywords": [
     "postgresql",

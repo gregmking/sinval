@@ -1,0 +1,67 @@
+{
+  "name": "@sinvaljs/standalone",
+  "version": "0.3.0",
+  "description": "The sinval relay, hub and SSE route as a service, for backends in any language: configured, not coded. Also a container image.",
+  "keywords": [
+    "postgresql",
+    "postgres",
+    "cache-invalidation",
+    "invalidation",
+    "server-sent-events",
+    "sse",
+    "realtime"
+  ],
+  "homepage": "https://github.com/gregmking/sinval/tree/main/packages/standalone#readme",
+  "bugs": {
+    "url": "https://github.com/gregmking/sinval/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gregmking/sinval.git",
+    "directory": "packages/standalone"
+  },
+  "license": "MIT",
+  "author": "Greg King",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "sinval-standalone": "./dist/bin.js"
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.test.ts"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@sinvaljs/broker-redis": "workspace:*",
+    "@sinvaljs/core": "workspace:*",
+    "@sinvaljs/fastify": "workspace:*",
+    "@sinvaljs/pg": "workspace:*",
+    "@sinvaljs/server": "workspace:*",
+    "fastify": "5.12.8",
+    "ioredis": "6.0.0",
+    "jose": "6.2.18",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1"
+  }
+}

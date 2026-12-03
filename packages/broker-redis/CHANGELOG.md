@@ -1,0 +1,18 @@
+# @sinvaljs/broker-redis
+
+## 0.3.0
+
+### Patch Changes
+
+- Updated dependencies [549cad7]
+- Updated dependencies [8abdf1c]
+  - @sinvaljs/core@0.3.0
+  - @sinvaljs/pg@0.3.0
+
+## 0.2.0
+
+### Patch Changes
+
+- Updated dependencies [8b308b8]
+  - @sinvaljs/pg@0.2.0
+  - @sinvaljs/core@0.2.0
