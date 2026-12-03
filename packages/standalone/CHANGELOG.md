@@ -1,5 +1,18 @@
 # @sinvaljs/standalone
 
+## 0.3.2
+
+### Patch Changes
+
+- 0ce9aae: Point each package's npm homepage and README links at the new documentation site,
+  https://gregmking.github.io/sinval/.
+- Updated dependencies [0ce9aae]
+  - @sinvaljs/core@0.3.2
+  - @sinvaljs/pg@0.3.2
+  - @sinvaljs/server@0.3.2
+  - @sinvaljs/fastify@0.3.2
+  - @sinvaljs/broker-redis@0.3.2
+
 ## 0.3.1
 
 ### Patch Changes

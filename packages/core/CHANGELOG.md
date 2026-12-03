@@ -1,5 +1,12 @@
 # @sinvaljs/core
 
+## 0.3.2
+
+### Patch Changes
+
+- 0ce9aae: Point each package's npm homepage and README links at the new documentation site,
+  https://gregmking.github.io/sinval/.
+
 ## 0.3.1
 
 No changes in this release.

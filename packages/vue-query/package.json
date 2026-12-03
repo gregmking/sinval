@@ -1,6 +1,6 @@
 {
   "name": "@sinvaljs/vue-query",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Vue bindings for sinval with TanStack Query: a plugin, plus connection-status and stream-cutover composables.",
   "keywords": [
     "postgresql",
