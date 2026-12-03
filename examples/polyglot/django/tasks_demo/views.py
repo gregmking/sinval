@@ -3,33 +3,14 @@ when the change committed; each response carries the epoch of the data it return
 
 import json
 from contextlib import contextmanager
-from dataclasses import dataclass
 
 from django.db import connection, transaction
-from rest_framework.authentication import BaseAuthentication
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-TENANT = "acme"
-
-
-@dataclass
-class DemoUser:
-    id: str
-    is_authenticated: bool = True
-
-
-class DemoUserAuthentication(BaseAuthentication):
-    """Demo only: trusts an `x-demo-user` header. A real app uses its session or token here."""
-
-    def authenticate(self, request):
-        user = request.headers.get("x-demo-user")
-        return (DemoUser(user), None) if user else None
-
-    def authenticate_header(self, request):
-        return "Demo"
+from .auth import TENANT
 
 
 @contextmanager

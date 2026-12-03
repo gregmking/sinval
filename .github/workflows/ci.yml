@@ -156,13 +156,13 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: examples/polyglot/go/go.mod
-          cache: false
+          cache-dependency-path: examples/polyglot/go/go.sum
       - if: matrix.app == 'go'
         name: Start the Go app
         working-directory: examples/polyglot/go
         run: |
-          go mod tidy
-          cat go.sum
+          go mod tidy -diff
+          go vet .
           go build -o "$RUNNER_TEMP/app" .
           nohup "$RUNNER_TEMP/app" > "$RUNNER_TEMP/app.log" 2>&1 &
       - name: Start @sinvaljs/standalone
