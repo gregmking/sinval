@@ -1,6 +1,6 @@
 {
   "name": "@sinvaljs/standalone",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The sinval relay, hub and SSE route as a service, for backends in any language: configured, not coded. Also a container image.",
   "keywords": [
     "postgresql",
