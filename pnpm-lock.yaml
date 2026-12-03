@@ -310,6 +310,40 @@ importers:
         specifier: workspace:*
         version: link:../pg
 
+  packages/standalone:
+    dependencies:
+      '@sinvaljs/broker-redis':
+        specifier: workspace:*
+        version: link:../broker-redis
+      '@sinvaljs/core':
+        specifier: workspace:*
+        version: link:../core
+      '@sinvaljs/fastify':
+        specifier: workspace:*
+        version: link:../fastify
+      '@sinvaljs/pg':
+        specifier: workspace:*
+        version: link:../pg
+      '@sinvaljs/server':
+        specifier: workspace:*
+        version: link:../server
+      fastify:
+        specifier: 5.12.8
+        version: 5.12.8
+      ioredis:
+        specifier: 6.0.0
+        version: 6.0.0(supports-color@7.2.0)
+      jose:
+        specifier: 6.2.18
+        version: 6.2.18
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+
   packages/tanstack-query:
     dependencies:
       '@sinvaljs/client':
@@ -356,6 +390,9 @@ importers:
       '@sinvaljs/react-query':
         specifier: workspace:*
         version: link:../react-query
+      '@sinvaljs/standalone':
+        specifier: workspace:*
+        version: link:../standalone
       '@sinvaljs/tanstack-query':
         specifier: workspace:*
         version: link:../tanstack-query
@@ -389,6 +426,9 @@ importers:
       ioredis:
         specifier: 6.0.0
         version: 6.0.0(supports-color@7.2.0)
+      jose:
+        specifier: 6.2.18
+        version: 6.2.18
       jsdom:
         specifier: 31.0.1
         version: 31.0.1
@@ -1822,6 +1862,9 @@ packages:
 
   jju@1.4.0:
     resolution: {integrity: sha512-8wb9Yw966OSxApiCt0K3yNJL8pnNeIv+OEq2YMidz4FKP6nonSRoOXc80iXY4JaN2FC11B9qsNmDsm+ZOfMROA==}
+
+  jose@6.2.18:
+    resolution: {integrity: sha512-doV4thUwgkrycJH4yLeqwTGIIZphHl+pk7CPReuMIhYhncmgzdko85MaCG4YQFTxqMFr1/oEH32tZuKKovcDEg==}
 
   js-tokens@10.0.2:
     resolution: {integrity: sha512-DXL98F5NsFBwDz7kcb4UUlrg9ePDgBCPjK4inUYi5gahxsTrKNW8Oh6F3WAuh7hntbP41EL/DkUYccRsDfLQLQ==}
@@ -3818,6 +3861,8 @@ snapshots:
       '@pkgjs/parseargs': 0.11.0
 
   jju@1.4.0: {}
+
+  jose@6.2.18: {}
 
   js-tokens@10.0.2: {}
 

@@ -83,6 +83,25 @@ if _, err := tx.Exec(ctx,
 return tx.Commit(ctx)
 ```
 
+## Epochs for responses
+
+The browser bridge keeps an older response from overwriting newer data by comparing each
+response's `X-Sinval-Epoch` header (ADR-005). `sinval_epoch()` returns that value for the calling
+transaction, exactly as `readSinvalEpoch` does in TypeScript. Call it last, inside the transaction
+that read (or wrote) the response's data:
+
+```sql
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT id, title, done FROM tasks WHERE project_id = $1;
+SELECT sinval_epoch();  -- send as X-Sinval-Epoch
+COMMIT;
+```
+
+It returns `NULL` under `READ COMMITTED`, where each statement sees a different snapshot and no
+single epoch describes the data, and in the rare case the epoch would be too large. Send no
+header then; the response is still correct, just unfenced. The
+[Django and Go examples](../examples/polyglot) set the header on every response.
+
 ## Scope keys
 
 `sinval_scope_key(name, params)` builds exactly the key the TypeScript contract builds, so a

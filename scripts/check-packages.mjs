@@ -5,7 +5,7 @@
 //      examples (examples/quickstart and examples/vue) against them, so the documented code cannot
 //      drift;
 //   4. the React and Vue bindings share one copy of @tanstack/query-core with the bridge;
-//   5. the `sinval` CLI runs from its bin, and the scope-key vectors resolve through the exports.
+//   5. the `sinval` and `sinval-standalone` CLIs run from their bins, and the scope-key vectors resolve through the exports.
 // Run after `pnpm build`.
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -104,6 +104,7 @@ run('node', ['--experimental-strip-types', '--no-warnings', 'smoke.ts'], { cwd: 
 
 // The CLI installed as a bin, and the conformance vectors reachable through the package exports.
 run('npx', ['sinval', '--help'], { cwd: app });
+run('npx', ['sinval-standalone', '--help'], { cwd: app });
 writeFileSync(
   path.join(app, 'vectors.mjs'),
   [

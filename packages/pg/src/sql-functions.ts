@@ -8,6 +8,7 @@ import { assertValidIdent } from './schema.js';
  * SELECT sinval_emit_hint('acme', 'project', '{"projectId": "7c4a…"}', 'task.changed', '347e…');
  * SELECT sinval_emit_revocation('acme', 'u_123', 'project:projectId=7c4a…');
  * SELECT sinval_scope_key('project', '{"projectId": "7c4a…"}');
+ * SELECT sinval_epoch();  -- X-Sinval-Epoch for the calling transaction, as readSinvalEpoch
  * SELECT sinval_hint_on_change('tasks', 'tenant_id', 'project', '{"projectId": "project_id"}',
  *                              'task.changed', entity_column => 'id');
  * ```
@@ -263,6 +264,54 @@ BEGIN
     END IF;
     PERFORM pg_notify(notify_channel, '');
   END IF;
+END
+$fn$;
+
+-- The X-Sinval-Epoch header value for the calling transaction, as readSinvalEpoch computes it
+-- (ADR-005): its snapshot with its own txid, if any, made visible. NULL under READ COMMITTED
+-- (no single snapshot describes the data) or when the epoch would be too large.
+CREATE OR REPLACE FUNCTION ${s}.sinval_epoch()
+RETURNS text
+LANGUAGE plpgsql VOLATILE
+SET search_path = pg_catalog, pg_temp
+AS $fn$
+DECLARE
+  snap pg_snapshot := pg_current_snapshot();
+  own bigint := pg_current_xact_id_if_assigned()::text::bigint;
+  xmin bigint;
+  xmax bigint;
+  xip bigint[];
+  encoded text;
+BEGIN
+  IF current_setting('transaction_isolation') NOT IN ('repeatable read', 'serializable') THEN
+    RETURN NULL;
+  END IF;
+  IF own IS NULL THEN
+    encoded := 'e1:' || snap::text;
+  ELSE
+    xmax := pg_snapshot_xmax(snap)::text::bigint;
+    xip := ARRAY(SELECT x::text::bigint FROM pg_snapshot_xip(snap) AS x ORDER BY 1);
+    -- Canonical form (canonicalSnapshot): fold in-progress ids just below xmax into xmax.
+    WHILE cardinality(xip) > 0 AND xip[cardinality(xip)] = xmax - 1 LOOP
+      xip := xip[1:cardinality(xip) - 1];
+      xmax := xmax - 1;
+    END LOOP;
+    IF own < xmax THEN
+      xip := array_remove(xip, own);
+    ELSIF own - xmax > 256 THEN
+      RETURN NULL; -- MAX_EPOCH_XIP_EXTENSION
+    ELSE
+      xip := xip || ARRAY(SELECT generate_series(xmax, own - 1));
+      xmax := own + 1;
+    END IF;
+    WHILE cardinality(xip) > 0 AND xip[cardinality(xip)] = xmax - 1 LOOP
+      xip := xip[1:cardinality(xip) - 1];
+      xmax := xmax - 1;
+    END LOOP;
+    xmin := coalesce(xip[1], xmax);
+    encoded := 'e1:' || xmin || ':' || xmax || ':' || array_to_string(xip, ',');
+  END IF;
+  RETURN CASE WHEN length(encoded) <= 2048 THEN encoded END; -- MAX_EPOCH_BYTES
 END
 $fn$;
 

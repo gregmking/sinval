@@ -4,12 +4,14 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { defineSinvalContract, encodeScopeKey, type ScopeParamValue } from '@sinvaljs/core';
 import {
   emitHint,
   emitRevocation,
   ensureSinvalSchema,
+  readSinvalEpoch,
   runSinvalCli,
   scopeParamNames,
   syncSinvalContract,
@@ -278,6 +280,131 @@ describe('B1: emitting from SQL', () => {
         ).rejects.toThrow(/notify channel/);
       } finally {
         await listener.end();
+      }
+    });
+  });
+
+  describe('sinval_epoch', () => {
+    /** Run `body` in a transaction and compare sinval_epoch() with readSinvalEpoch at the end. */
+    async function both(
+      isolation: string,
+      body: (c: PoolClient) => Promise<void>,
+    ): Promise<{ sql: string | null; ts: string | null }> {
+      const c = await db.pool.connect();
+      try {
+        await c.query(`BEGIN ISOLATION LEVEL ${isolation}`);
+        await body(c);
+        const sql = (await c.query<{ e: string | null }>(`SELECT "${schema}".sinval_epoch() AS e`))
+          .rows[0]!.e;
+        const ts = (await readSinvalEpoch(c)).epoch;
+        await c.query('ROLLBACK');
+        return { sql, ts };
+      } finally {
+        c.release();
+      }
+    }
+
+    /** Hold `n` transactions open with txids, so later snapshots list them as in progress. */
+    async function holdOpen(n: number): Promise<() => Promise<void>> {
+      const clients: PoolClient[] = [];
+      for (let i = 0; i < n; i++) {
+        const c = await db.pool.connect();
+        await c.query('BEGIN');
+        await c.query('SELECT pg_current_xact_id()');
+        clients.push(c);
+      }
+      // A snapshot lists in-progress ids only below the latest completed one.
+      if (n > 0) await burnTxids(1);
+      return async () => {
+        for (const c of clients) {
+          await c.query('ROLLBACK');
+          c.release();
+        }
+      };
+    }
+
+    /** Commit `n` transactions that each take a txid. */
+    async function burnTxids(n: number): Promise<void> {
+      await db.pool.query(
+        `DO $$ BEGIN FOR i IN 1..${n} LOOP PERFORM pg_current_xact_id(); COMMIT; END LOOP; END $$`,
+      );
+    }
+
+    const write = (c: PoolClient) =>
+      c.query(`SELECT "${schema}".sinval_emit_revocation('t', 'p', 'k')`);
+
+    it('is NULL under READ COMMITTED, like readSinvalEpoch', async () => {
+      expect(await both('READ COMMITTED', async () => {})).toEqual({ sql: null, ts: null });
+    });
+
+    it('matches readSinvalEpoch for a reader', async () => {
+      const release = await holdOpen(2);
+      try {
+        const r = await both('REPEATABLE READ', async (c) => {
+          await c.query('SELECT 1');
+        });
+        expect(r.sql).toMatch(/^e1:\d+:\d+:\d+,\d+/);
+        expect(r.sql).toBe(r.ts);
+      } finally {
+        await release();
+      }
+    });
+
+    it('matches readSinvalEpoch for a writer whose txid is past its snapshot', async () => {
+      const release = await holdOpen(2);
+      try {
+        for (const isolation of ['REPEATABLE READ', 'SERIALIZABLE']) {
+          const r = await both(isolation, async (c) => {
+            await c.query('SELECT 1'); // takes the snapshot
+            await burnTxids(5); // txids between the snapshot's xmax and ours
+            await write(c);
+          });
+          expect(r.ts).not.toBeNull();
+          expect(r.sql).toBe(r.ts);
+        }
+      } finally {
+        await release();
+      }
+    });
+
+    it('matches readSinvalEpoch for a writer that wrote first', async () => {
+      const r = await both('REPEATABLE READ', async (c) => {
+        await write(c);
+      });
+      expect(r.ts).not.toBeNull();
+      expect(r.sql).toBe(r.ts);
+    });
+
+    it('is NULL when the writer is too far past its snapshot, like readSinvalEpoch', async () => {
+      const r = await both('REPEATABLE READ', async (c) => {
+        await c.query('SELECT 1');
+        await burnTxids(300);
+        await write(c);
+      });
+      expect(r).toEqual({ sql: null, ts: null });
+    });
+
+    it('agrees across random interleavings', async () => {
+      const cases = fc.sample(
+        fc.record({
+          held: fc.integer({ min: 0, max: 4 }),
+          burn: fc.integer({ min: 0, max: 20 }),
+          writes: fc.boolean(),
+        }),
+        { numRuns: 15, seed: 9 },
+      );
+      for (const { held, burn, writes } of cases) {
+        const release = await holdOpen(held);
+        try {
+          const r = await both('REPEATABLE READ', async (c) => {
+            await c.query('SELECT 1');
+            await burnTxids(burn);
+            if (writes) await write(c);
+          });
+          expect(r.sql).toBe(r.ts);
+        } finally {
+          await release();
+        }
       }
     });
   });
