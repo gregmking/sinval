@@ -162,23 +162,39 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Skip if this version's image exists; wait for npm to serve the package
+      - name: Skip if this version's image exists; wait for npm to serve every package
         id: check
         env:
           VERSION: ${{ steps.version.outputs.version }}
+        # npm publishes in stages: a version's metadata and tarball appear a minute or two after
+        # the publish succeeds. Fetching a tarball before then can leave a cached 404 on npm's CDN
+        # for several minutes, so wait for the metadata of every package the image installs (the
+        # fixed group shares one version), then a little longer, before the build touches tarballs.
         run: |
           if docker manifest inspect "$IMAGE:$VERSION" > /dev/null 2>&1; then
             echo "build=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          for i in $(seq 1 30); do
-            if npm view "@sinvaljs/standalone@$VERSION" version > /dev/null 2>&1; then
+          packages=$(node -e '
+            const fs = require("fs");
+            for (const d of fs.readdirSync("packages")) {
+              const m = JSON.parse(fs.readFileSync(`packages/${d}/package.json`, "utf8"));
+              if (!m.private) console.log(m.name);
+            }')
+          for i in $(seq 1 60); do
+            missing=""
+            for p in $packages; do
+              npm view "$p@$VERSION" version --prefer-online > /dev/null 2>&1 || missing="$missing $p"
+            done
+            if [ -z "$missing" ]; then
+              sleep 60
               echo "build=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            sleep 10
+            echo "Waiting for:$missing"
+            sleep 15
           done
-          echo "::error::@sinvaljs/standalone@$VERSION is not on npm"
+          echo "::error::Not on npm at $VERSION:$missing"
           exit 1
       - if: steps.check.outputs.build == 'true'
         uses: docker/setup-qemu-action@v3
